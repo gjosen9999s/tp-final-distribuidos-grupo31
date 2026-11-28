@@ -7,6 +7,7 @@ import threading
 from article_handler.egress_thread import EgressThread
 from article_handler.ingest_thread import DEFAULT_MAX_WORKERS, IngestThread
 from article_handler.session_manager import SessionManager
+from common.health.heartbeat_sender import HeartbeatSender
 from common.middleware.middleware_rabbitmq import MessageMiddlewareQueueRabbitMQ
 
 logging.basicConfig(
@@ -61,10 +62,16 @@ def main():
     ingest.start()
     egress.start()
 
+    heartbeat = HeartbeatSender.from_env()
+    if heartbeat:
+        heartbeat.start()
+
     try:
         ingest.join()
     finally:
         logger.info("Cerrando recursos y conexiones TCP/MOM...")
+        if heartbeat:
+            heartbeat.stop()
         stop.set()
         # dejar de aceptar clientes nuevos y cancelar los que esperan en la cola del pool
         ingest.stop()

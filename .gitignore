@@ -235,3 +235,6 @@ data/client_*/output/*
 !data/client_*/output/img/
 data/client_*/output/img/*
 !data/client_*/output/img/.gitkeep
+controles/
+data/
+tools/analyzer/out/
