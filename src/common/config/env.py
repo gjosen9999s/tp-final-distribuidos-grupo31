@@ -84,6 +84,10 @@ def state_compact_every_batches():
     return _get("STATE_COMPACT_EVERY_BATCHES", constants.STATE_COMPACT_EVERY_BATCHES, int)
 
 
+def seq_reserve_step():
+    return _get("SEQ_RESERVE_STEP", constants.SEQ_RESERVE_STEP, int)
+
+
 def results_queue():
     return _get("RESULTS_QUEUE", constants.QUERY_RESULTS)
 

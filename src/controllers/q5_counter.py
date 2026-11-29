@@ -65,6 +65,7 @@ class Q5Counter(Controller):
 
         self._closed_clients = set()
         self._reserved_seqs = {}
+        self._seq_reserve_step = max(1, env.seq_reserve_step())
         self._pending_acks = []
         self._dirty_clients = set()
 
@@ -204,7 +205,8 @@ class Q5Counter(Controller):
     def next_msg_seq(self, client_id: int) -> int:
         seq = super().next_msg_seq(client_id)
         if self.store is not None and seq > self._reserved_seqs.get(client_id, 0):
-            new_reserved = ((seq // 200) + 1) * 200
+            step = self._seq_reserve_step
+            new_reserved = ((seq // step) + 1) * step
             cid = self.store.append_wal("global", {"reserved_seq": (client_id, new_reserved)})
             self._reserved_seqs[client_id] = new_reserved
             if self.store.should_compact("global"):
