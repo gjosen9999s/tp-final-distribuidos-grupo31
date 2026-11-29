@@ -7,21 +7,14 @@ from collections import Counter
 
 from nltk.corpus import stopwords
 
+from common.config import env
 from common.middleware.group import GroupCoordinator, _GroupState
 from common.middleware.middleware_rabbitmq import MessageMiddlewareQueueRabbitMQ
 from common.protocol.constants import CTRL_EOF, CTRL_Q5_COUNTER, InternalType
 from common.protocol.control import serializer as control
 from common.protocol.internal import serializer as internal
+from common.storage import StateStore
 from controllers.base.controller import Controller
-from controllers.q5_persistence import (
-    GLOBAL_SCOPE,
-    NodeMetaTracker,
-    build_state_store,
-    client_scope,
-    export_client_dedup,
-    parse_client_scope,
-    restore_client_dedup,
-)
 
 STOP_WORDS = set(stopwords.words("english")) | set(stopwords.words("french"))
 WORD_REGEX = r"\b\w+\b"
@@ -70,6 +63,11 @@ class Q5Counter(Controller):
         self._seen = Counter()
         self.persist_batch_size = max(1, int(os.getenv("PERSIST_BATCH_SIZE", "50")))
 
+        self._closed_clients = set()
+        self._reserved_seqs = {}
+        self._pending_acks = []
+        self._dirty_clients = set()
+
         self.group = GroupCoordinator(
             controller_type=CTRL_Q5_COUNTER,
             node_id=self.node_id,
@@ -81,10 +79,16 @@ class Q5Counter(Controller):
             next_msg_seq=self.next_msg_seq,
         )
 
-        self.store = build_state_store(self.controller_type, self.node_id, state_store)
-        self._meta = NodeMetaTracker(self.store)
-        self._pending_acks = []
-        self._dirty_clients = set()
+        state_dir = os.getenv("STATE_DIR")
+        self.store = state_store or (
+            StateStore(
+                base_dir=state_dir,
+                node_name=f"{self.controller_type}_{self.node_id}",
+                compact_every_batches=env.state_compact_every_batches(),
+            )
+            if state_dir
+            else None
+        )
 
         if self.store is not None:
             self._restore_from_store()
@@ -96,6 +100,26 @@ class Q5Counter(Controller):
             len(self.sum_queues),
             self.store is not None,
         )
+
+    @staticmethod
+    def _export_dedup(dedup, client_id):
+        with dedup.lock:
+            return {
+                origin: (st["highest"], set(st["seen"]))
+                for (cid, origin), st in dedup.states.items()
+                if cid == client_id
+            }
+
+    @staticmethod
+    def _restore_dedup(dedup, client_id, data):
+        if not data:
+            return
+        with dedup.lock:
+            for origin, (highest, seen) in data.items():
+                dedup.states[(client_id, origin)] = {
+                    "highest": highest,
+                    "seen": set(seen),
+                }
 
     def _export_group_state(self, client_id):
         with self.group._lock:
@@ -114,12 +138,6 @@ class Q5Counter(Controller):
                 "flush_id": gs.flush_id,
             }
 
-    def _restore_group_state(self, client_id, data):
-        if not data:
-            return
-        with self.group._lock:
-            self.group._states[client_id] = _GroupState(**data)
-
     def _export_client_state(self, client_id):
         return {
             "seen": self._seen[client_id],
@@ -129,22 +147,39 @@ class Q5Counter(Controller):
                 for i in range(len(self.sum_queues))
             ],
             "group": self._export_group_state(client_id),
-            "dedup": export_client_dedup(self.deduplicate, client_id),
-            "group_dedup": export_client_dedup(self.group.deduplicate, client_id),
+            "dedup": self._export_dedup(self.deduplicate, client_id),
+            "group_dedup": self._export_dedup(self.group.deduplicate, client_id),
         }
 
     def _restore_from_store(self):
+        snap_g, deltas_g, _ = self.store.load("global")
+        if snap_g is not None:
+            self._closed_clients = set(snap_g.get("closed_clients", ()))
+            self._reserved_seqs = dict(snap_g.get("reserved_seqs", {}))
+
+        for delta in deltas_g:
+            if "closed_client" in delta:
+                cid = delta["closed_client"]
+                self._closed_clients.add(cid)
+                self._reserved_seqs.pop(cid, None)
+            if "reserved_seq" in delta:
+                cid, reserved = delta["reserved_seq"]
+                if cid not in self._closed_clients and reserved > self._reserved_seqs.get(cid, 0):
+                    self._reserved_seqs[cid] = reserved
+
         with self._msg_seq_lock:
-            for cid, reserved in self._meta.reserved_seqs.items():
+            for cid, reserved in self._reserved_seqs.items():
                 self._msg_seq[cid] = reserved
 
         for scope in self.store.list_scopes():
-            if scope == GLOBAL_SCOPE:
+            if scope == "global" or not scope.startswith("client_"):
                 continue
-            client_id = parse_client_scope(scope)
-            if client_id is None:
+            raw_id = scope.split("_", 1)[1]
+            if not raw_id.isdigit():
                 continue
-            if self._meta.is_closed(client_id):
+            client_id = int(raw_id)
+
+            if client_id in self._closed_clients:
                 self.store.clear(scope)
                 continue
 
@@ -158,15 +193,29 @@ class Q5Counter(Controller):
             for idx, val in enumerate(latest["sums"]):
                 if idx < len(self.sum_queues):
                     self._counts[(client_id, "sum", idx)] = val
-            self._restore_group_state(client_id, latest.get("group"))
-            restore_client_dedup(self.deduplicate, client_id, latest.get("dedup"))
-            restore_client_dedup(
+            if latest.get("group"):
+                with self.group._lock:
+                    self.group._states[client_id] = _GroupState(**latest["group"])
+            self._restore_dedup(self.deduplicate, client_id, latest.get("dedup"))
+            self._restore_dedup(
                 self.group.deduplicate, client_id, latest.get("group_dedup")
             )
 
     def next_msg_seq(self, client_id: int) -> int:
         seq = super().next_msg_seq(client_id)
-        self._meta.ensure_seq_reserved(client_id, seq)
+        if self.store is not None and seq > self._reserved_seqs.get(client_id, 0):
+            new_reserved = ((seq // 200) + 1) * 200
+            cid = self.store.append_wal("global", {"reserved_seq": (client_id, new_reserved)})
+            self._reserved_seqs[client_id] = new_reserved
+            if self.store.should_compact("global"):
+                self.store.save_snapshot(
+                    "global",
+                    {
+                        "closed_clients": set(self._closed_clients),
+                        "reserved_seqs": dict(self._reserved_seqs),
+                    },
+                    checkpoint_id=cid,
+                )
         return seq
 
     def run(self):
@@ -177,10 +226,10 @@ class Q5Counter(Controller):
                 self.store.close()
 
     def _persist_client_locked(self, client_id):
-        if self.store is None or self._meta.is_closed(client_id):
+        if self.store is None or client_id in self._closed_clients:
             self._dirty_clients.discard(client_id)
             return
-        scope = client_scope(client_id)
+        scope = f"client_{client_id}"
         snapshot_like = self._export_client_state(client_id)
         cid = self.store.append_wal(scope, snapshot_like)
         if self.store.should_compact(scope):
@@ -205,7 +254,6 @@ class Q5Counter(Controller):
         if conn is not None and getattr(conn, "is_open", False):
             try:
                 conn.add_callback_threadsafe(self._drain_pending_acks)
-                return
             except Exception:
                 pass
 
@@ -223,8 +271,7 @@ class Q5Counter(Controller):
             return
 
         try:
-            is_control = body[0] >= CTRL_EOF
-            if is_control:
+            if body[0] >= CTRL_EOF:
                 msg_type, client_id, message = control.deserialize(body)
                 self.handle_control(msg_type, client_id, message, False)
             else:
@@ -245,8 +292,7 @@ class Q5Counter(Controller):
             with self._lock:
                 self._pending_acks.append(ack)
                 should_flush = (
-                    is_control
-                    or self._meta.is_closed(client_id)
+                    client_id in self._closed_clients
                     or len(self._pending_acks) >= self.persist_batch_size
                 )
             if should_flush:
@@ -264,7 +310,7 @@ class Q5Counter(Controller):
             self.handle_control(msg_type, client_id, message, True)
             with self._lock:
                 self._persist_dirty_locked()
-                if not self._meta.is_closed(client_id):
+                if client_id not in self._closed_clients:
                     self._persist_client_locked(client_id)
                 self._schedule_drain_acks_from_other_thread_locked()
             ack()
@@ -273,7 +319,7 @@ class Q5Counter(Controller):
 
     def handle_article(self, client_id, article):
         with self._lock:
-            if self._meta.is_closed(client_id) or self.group.is_closed(client_id):
+            if client_id in self._closed_clients or self.group.is_closed(client_id):
                 return
 
             self._seen[client_id] += 1
@@ -338,7 +384,7 @@ class Q5Counter(Controller):
 
     def handle_control(self, msg_type, client_id, message, from_control):
         with self._lock:
-            if self._meta.is_closed(client_id):
+            if client_id in self._closed_clients:
                 return
             if self.store is not None:
                 self._dirty_clients.add(client_id)
@@ -390,12 +436,26 @@ class Q5Counter(Controller):
 
     def _cleanup_client(self, client_id):
         self._dirty_clients.discard(client_id)
+        self._closed_clients.add(client_id)
+        self._reserved_seqs.pop(client_id, None)
         self._seen.pop(client_id, None)
         self._counts.pop((client_id, "cand"), None)
         for index in range(len(self.sum_queues)):
             self._counts.pop((client_id, "sum", index), None)
         self.deduplicate.clear_client(client_id)
-        self._meta.mark_client_closed(client_id)
+
+        if self.store is not None:
+            cid = self.store.append_wal("global", {"closed_client": client_id})
+            if self.store.should_compact("global"):
+                self.store.save_snapshot(
+                    "global",
+                    {
+                        "closed_clients": set(self._closed_clients),
+                        "reserved_seqs": dict(self._reserved_seqs),
+                    },
+                    checkpoint_id=cid,
+                )
+            self.store.clear(f"client_{client_id}")
 
     @staticmethod
     def _count_words(abstract):
