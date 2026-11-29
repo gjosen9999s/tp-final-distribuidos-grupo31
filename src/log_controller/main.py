@@ -3,6 +3,7 @@ import os
 import signal
 import sys
 
+from common.health.heartbeat_sender import HeartbeatSender
 from common.middleware.middleware_rabbitmq import MessageMiddlewareQueueRabbitMQ
 from log_controller.log_consumer import LogConsumer
 from log_controller.log_persister import LogPersister
@@ -22,9 +23,15 @@ def main():
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
 
+    heartbeat = HeartbeatSender.from_env()
+    if heartbeat:
+        heartbeat.start()
+
     try:
         consumer.run()
     finally:
+        if heartbeat:
+            heartbeat.stop()
         logs.close()
     return 0
 

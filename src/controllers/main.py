@@ -5,6 +5,7 @@ import os
 import signal
 import sys
 
+from common.health.heartbeat_sender import HeartbeatSender
 from common.middleware.middleware_rabbitmq import (
     MessageMiddlewareExchangeRabbitMQ,
     MessageMiddlewareQueueRabbitMQ,
@@ -103,7 +104,13 @@ def main():
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
 
+    heartbeat = HeartbeatSender.from_env()
+    if heartbeat:
+        heartbeat.start()
+
     controller.run()
+    if heartbeat:
+        heartbeat.stop()
     return 0
 
 

@@ -17,6 +17,7 @@ services:
     container_name: article_handler
     command: ["python", "-m", "article_handler.main"]
     environment:
+      NODE_NAME: article_handler
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: "5678"
       MOM_HOST: rabbitmq
@@ -42,6 +43,7 @@ services:
     container_name: q1_0
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q1_0
       CONTROLLER_TYPE: q1_controller
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -61,6 +63,7 @@ services:
     container_name: q1_1
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q1_1
       CONTROLLER_TYPE: q1_controller
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -99,6 +102,7 @@ services:
     container_name: q2_0
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q2_0
       CONTROLLER_TYPE: q2_filter
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -118,6 +122,7 @@ services:
     container_name: q2_1
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q2_1
       CONTROLLER_TYPE: q2_filter
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -156,6 +161,7 @@ services:
     container_name: tokenizer
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: tokenizer
       CONTROLLER_TYPE: tokenizer
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -176,6 +182,7 @@ services:
     container_name: tokenizer_1
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: tokenizer_1
       CONTROLLER_TYPE: tokenizer
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -196,6 +203,7 @@ services:
     container_name: tokenizer_2
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: tokenizer_2
       CONTROLLER_TYPE: tokenizer
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -216,6 +224,7 @@ services:
     container_name: tokenizer_3
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: tokenizer_3
       CONTROLLER_TYPE: tokenizer
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -236,6 +245,7 @@ services:
     container_name: tokenizer_4
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: tokenizer_4
       CONTROLLER_TYPE: tokenizer
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -256,6 +266,7 @@ services:
     container_name: q3_reduce_0
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q3_reduce_0
       CONTROLLER_TYPE: q3_reduce
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -276,6 +287,7 @@ services:
     container_name: q3_reduce_1
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q3_reduce_1
       CONTROLLER_TYPE: q3_reduce
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -296,6 +308,7 @@ services:
     container_name: q3_reduce_2
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q3_reduce_2
       CONTROLLER_TYPE: q3_reduce
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -316,6 +329,7 @@ services:
     container_name: q3_reduce_3
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q3_reduce_3
       CONTROLLER_TYPE: q3_reduce
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -336,6 +350,7 @@ services:
     container_name: q3_join
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q3_join
       CONTROLLER_TYPE: q3_join
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -356,6 +371,7 @@ services:
     container_name: q5_counter_0
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q5_counter_0
       CONTROLLER_TYPE: q5_counter
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -377,6 +393,7 @@ services:
     container_name: q5_counter_1
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q5_counter_1
       CONTROLLER_TYPE: q5_counter
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -398,6 +415,7 @@ services:
     container_name: q5_accumulator_0
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q5_accumulator_0
       CONTROLLER_TYPE: q5_accumulator
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -418,6 +436,7 @@ services:
     container_name: q5_accumulator_1
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q5_accumulator_1
       CONTROLLER_TYPE: q5_accumulator
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -438,6 +457,7 @@ services:
     container_name: q5_average_filter_0
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q5_average_filter_0
       CONTROLLER_TYPE: q5_average_n_filter
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
@@ -460,6 +480,7 @@ services:
     container_name: q4_counter_0
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q4_counter_0
       CONTROLLER_TYPE: q4_counter
       MOM_HOST: rabbitmq
       IN_QUEUE: Q4_Words_0
@@ -479,6 +500,7 @@ services:
     container_name: q4_counter_1
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q4_counter_1
       CONTROLLER_TYPE: q4_counter
       MOM_HOST: rabbitmq
       IN_QUEUE: Q4_Words_1
@@ -498,6 +520,7 @@ services:
     container_name: q4_counter_2
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q4_counter_2
       CONTROLLER_TYPE: q4_counter
       MOM_HOST: rabbitmq
       IN_QUEUE: Q4_Words_2
@@ -517,6 +540,7 @@ services:
     container_name: q4_counter_3
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q4_counter_3
       CONTROLLER_TYPE: q4_counter
       MOM_HOST: rabbitmq
       IN_QUEUE: Q4_Words_3
@@ -536,6 +560,7 @@ services:
     container_name: q4_join
     command: ["python", "-m", "controllers.main"]
     environment:
+      NODE_NAME: q4_join
       CONTROLLER_TYPE: q4_join
       MOM_HOST: rabbitmq
       IN_QUEUE: Q4_Shared
@@ -557,12 +582,80 @@ services:
     profiles: ["logs"]
     command: ["python", "-m", "log_controller.main"]
     environment:
+      NODE_NAME: log_controller
       MOM_HOST: rabbitmq
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       LOGS_QUEUE: logs
       LOG_DIR: /logs
     volumes:
       - ./logs:/logs
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  # --- Watchdogs (Bully sobre RabbitMQ) ---------------------------------------
+  watchdog_0:
+    build: .
+    container_name: watchdog_0
+    command: ["python", "-m", "watchdog.main"]
+    environment:
+      WATCHDOG_ID: "0"
+      WATCHDOG_COUNT: "3"
+      MOM_HOST: rabbitmq
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      MONITORED_NODES: "article_handler,q1_0,q1_1,q2_0,q2_1,tokenizer,tokenizer_1,tokenizer_2,tokenizer_3,tokenizer_4,q3_reduce_0,q3_reduce_1,q3_reduce_2,q3_reduce_3,q3_join,q5_counter_0,q5_counter_1,q5_accumulator_0,q5_accumulator_1,q5_average_filter_0,q4_counter_0,q4_counter_1,q4_counter_2,q4_counter_3,q4_join"
+      HEARTBEAT_INTERVAL: "2"
+      NODE_TIMEOUT: "10"
+      ANSWER_TIMEOUT: "3"
+      COORDINATOR_TIMEOUT: "8"
+      RESTART_COOLDOWN: "20"
+      STARTUP_GRACE: "30"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  watchdog_1:
+    build: .
+    container_name: watchdog_1
+    command: ["python", "-m", "watchdog.main"]
+    environment:
+      WATCHDOG_ID: "1"
+      WATCHDOG_COUNT: "3"
+      MOM_HOST: rabbitmq
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      MONITORED_NODES: "article_handler,q1_0,q1_1,q2_0,q2_1,tokenizer,tokenizer_1,tokenizer_2,tokenizer_3,tokenizer_4,q3_reduce_0,q3_reduce_1,q3_reduce_2,q3_reduce_3,q3_join,q5_counter_0,q5_counter_1,q5_accumulator_0,q5_accumulator_1,q5_average_filter_0,q4_counter_0,q4_counter_1,q4_counter_2,q4_counter_3,q4_join"
+      HEARTBEAT_INTERVAL: "2"
+      NODE_TIMEOUT: "10"
+      ANSWER_TIMEOUT: "3"
+      COORDINATOR_TIMEOUT: "8"
+      RESTART_COOLDOWN: "20"
+      STARTUP_GRACE: "30"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  watchdog_2:
+    build: .
+    container_name: watchdog_2
+    command: ["python", "-m", "watchdog.main"]
+    environment:
+      WATCHDOG_ID: "2"
+      WATCHDOG_COUNT: "3"
+      MOM_HOST: rabbitmq
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      MONITORED_NODES: "article_handler,q1_0,q1_1,q2_0,q2_1,tokenizer,tokenizer_1,tokenizer_2,tokenizer_3,tokenizer_4,q3_reduce_0,q3_reduce_1,q3_reduce_2,q3_reduce_3,q3_join,q5_counter_0,q5_counter_1,q5_accumulator_0,q5_accumulator_1,q5_average_filter_0,q4_counter_0,q4_counter_1,q4_counter_2,q4_counter_3,q4_join"
+      HEARTBEAT_INTERVAL: "2"
+      NODE_TIMEOUT: "10"
+      ANSWER_TIMEOUT: "3"
+      COORDINATOR_TIMEOUT: "8"
+      RESTART_COOLDOWN: "20"
+      STARTUP_GRACE: "30"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       rabbitmq:
         condition: service_healthy
