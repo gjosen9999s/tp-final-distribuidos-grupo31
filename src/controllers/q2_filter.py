@@ -1,12 +1,15 @@
 """Q2: filtra year <= 2020 y secciones biography/biographie."""
 
 import logging
+import os
 
 from common.config import env
 from common.middleware.group import GroupCoordinator
 from common.protocol.constants import (
+    CTRL_EOF,
     CTRL_Q2_FILTER,
     FLAG_IS_LAST_PART,
+    InternalType,
     SECTION_BIOGRAPHIE,
     SECTION_BIOGRAPHY,
     ResultType,
@@ -14,6 +17,8 @@ from common.protocol.constants import (
 from common.protocol.control import serializer as control
 from common.protocol.external import serializer as external
 from common.protocol.internal import serializer as internal
+from common.storage import StateStore
+from common.storage.persistence_flow import PersistenceFlow
 from controllers.base.controller import Controller
 from controllers.image_downloader.wikimedia_client import WikimediaClient
 
@@ -23,7 +28,14 @@ BIOGRAPHY_MASK = SECTION_BIOGRAPHY | SECTION_BIOGRAPHIE
 
 
 class Q2Filter(Controller):
-    def __init__(self, *args, image_client=None, chunk_size=None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        image_client=None,
+        chunk_size=None,
+        state_store=None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.image_client = image_client or WikimediaClient()
         self.chunk_size = max(1, chunk_size or env.result_chunk_size())
@@ -38,10 +50,118 @@ class Q2Filter(Controller):
             origin_node=self.origin_node,
             next_msg_seq=self.next_msg_seq,
         )
+
+        state_dir = os.getenv("STATE_DIR")
+        self.store = state_store or (
+            StateStore(
+                base_dir=state_dir,
+                node_name=f"{self.controller_type}_{self.node_id}",
+                compact_every_batches=env.state_compact_every_batches(),
+            )
+            if state_dir
+            else None
+        )
+        self.persistence = (
+            PersistenceFlow(
+                self,
+                self.store,
+                batch_size=int(os.getenv("PERSIST_BATCH_SIZE", "50")),
+                compact_every_batches=env.state_compact_every_batches(),
+                reserve_step=env.seq_reserve_step(),
+            )
+            if self.store is not None
+            else None
+        )
+        if self.persistence is not None:
+            with self._msg_seq_lock:
+                for client_id, reserved in self.persistence.reserved_sequences().items():
+                    self._msg_seq[client_id] = reserved
+
         logger.info(
             f"[Q2Filter] Iniciado nodo {self.node_id}/{self.controller_count} "
-            f"(chunk_size={self.chunk_size} bytes, progress_batch={self.progress_batch_size})"
+            f"(chunk_size={self.chunk_size} bytes, "
+            f"progress_batch={self.progress_batch_size}, "
+            f"persistence={self.store is not None})"
         )
+
+    def snapshot_client(self, client_id):
+        with self._lock:
+            return {
+                "emitted_article_ids": set(
+                    self.emitted_article_ids.get(client_id, set())
+                ),
+                "group": self.group.snapshot_state(client_id),
+                "dedup": self.deduplicate.snapshot_client(client_id),
+                "group_dedup": self.group.deduplicate.snapshot_client(client_id),
+            }
+
+    def restore_client(self, client_id, state):
+        if not state:
+            return
+
+        with self._lock:
+            self.emitted_article_ids[client_id] = set(
+                state["emitted_article_ids"]
+            )
+            self.group.restore_state(client_id, state.get("group"))
+            self.deduplicate.restore_client(client_id, state.get("dedup"))
+            self.group.deduplicate.restore_client(
+                client_id, state.get("group_dedup")
+            )
+
+    def next_msg_seq(self, client_id):
+        seq = super().next_msg_seq(client_id)
+        if self.persistence is not None:
+            self.persistence.reserve_sequence(client_id, seq)
+        return seq
+
+    def run(self):
+        try:
+            super().run()
+        finally:
+            if self.persistence is not None:
+                self.persistence.close()
+
+    def _on_data(self, body, ack, nack):
+        if self.persistence is None:
+            super()._on_data(body, ack, nack)
+            return
+
+        try:
+            if body[0] >= CTRL_EOF:
+                msg_type, client_id, message = control.deserialize(body)
+                self.handle_control(msg_type, client_id, message, False)
+            else:
+                msg_type, client_id, origin_node, msg_seq, article = internal.deserialize(body)
+                if msg_type != InternalType.ARTICLE:
+                    raise ValueError(f"tipo interno inesperado: {msg_type}")
+
+                if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
+                    self.persistence.mark_dirty(client_id)
+                    if self.persistence.queue_ack(client_id, ack):
+                        self.persistence.flush()
+                    return
+
+                self.handle_article(client_id, article)
+
+            if self.persistence.queue_ack(client_id, ack):
+                self.persistence.flush()
+        except Exception:
+            nack()
+
+    def _on_control(self, body, ack, nack):
+        if self.persistence is None:
+            super()._on_control(body, ack, nack)
+            return
+
+        try:
+            msg_type, client_id, message = control.deserialize(body)
+            self.handle_control(msg_type, client_id, message, True)
+            self.persistence.persist_dirty()
+            self.persistence.persist_client(client_id)
+            ack()
+        except Exception:
+            nack()
 
     def _send_done(self, client_id, quantity):
         logger.info(
@@ -59,6 +179,8 @@ class Q2Filter(Controller):
                 quantity,
             )
         )
+        if self.persistence is not None:
+            self.persistence.close_client(client_id)
         self.emitted_article_ids.pop(client_id, None)
 
     def handle_article(self, client_id, article):
@@ -75,6 +197,10 @@ class Q2Filter(Controller):
         with self._lock:
             if self.group.is_closed(client_id):
                 return
+
+            if self.persistence is not None:
+                self.persistence.mark_dirty(client_id)
+
             matches = self._matches(article)
 
             if matches and article.articleId is not None:
@@ -117,6 +243,8 @@ class Q2Filter(Controller):
             f"(origen={'control' if from_control else 'datos'})"
         )
         with self._lock:
+            if self.persistence is not None:
+                self.persistence.mark_dirty(client_id)
             self.group.on_control(msg_type, client_id, message, from_control)
 
     def _send_result(self, client_id, article, image):
