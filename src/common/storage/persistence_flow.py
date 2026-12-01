@@ -8,7 +8,7 @@ class PersistenceFlow:
         self,
         owner,
         store,
-        batch_size=50,
+        ack_batch_size=50,
         reserve_step=200,
     ):
         if store is None:
@@ -16,7 +16,7 @@ class PersistenceFlow:
 
         self.owner = owner
         self.store = store
-        self.batch_size = max(1, batch_size)
+        self.ack_batch_size = max(1, ack_batch_size)
         self.reserve_step = max(1, reserve_step)
         self._lock = threading.Lock()
         self._persist_lock = threading.RLock()
@@ -43,7 +43,7 @@ class PersistenceFlow:
             self._pending_acks.append(ack)
             return (
                 client_id in self._closed_clients
-                or len(self._pending_acks) >= self.batch_size
+                or len(self._pending_acks) >= self.ack_batch_size
             )
 
     def flush(self):

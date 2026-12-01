@@ -61,7 +61,7 @@ class Q5Counter(Controller):
         # Contadores por cliente: ("sum", partition_idx) y ("cand")
         self._counts = Counter()
         self._seen = Counter()
-        self.persist_batch_size = max(1, int(os.getenv("PERSIST_BATCH_SIZE", "50")))
+        self.persist_ack_batch_size = max(1, int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")))
 
         self._closed_clients = set()
         self._reserved_seqs = {}
@@ -85,7 +85,7 @@ class Q5Counter(Controller):
             StateStore(
                 base_dir=state_dir,
                 node_name=f"{self.controller_type}_{self.node_id}",
-                compact_every_batches=env.state_compact_every_batches(),
+                compact_every_wal_writes=env.state_compact_every_wal_writes(),
             )
             if state_dir
             else None
@@ -284,7 +284,7 @@ class Q5Counter(Controller):
                 if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
                     with self._lock:
                         self._pending_acks.append(ack)
-                        should_flush = len(self._pending_acks) >= self.persist_batch_size
+                        should_flush = len(self._pending_acks) >= self.persist_ack_batch_size
                     if should_flush:
                         self._flush_data_batch()
                     return
@@ -295,7 +295,7 @@ class Q5Counter(Controller):
                 self._pending_acks.append(ack)
                 should_flush = (
                     client_id in self._closed_clients
-                    or len(self._pending_acks) >= self.persist_batch_size
+                    or len(self._pending_acks) >= self.persist_ack_batch_size
                 )
             if should_flush:
                 self._flush_data_batch()

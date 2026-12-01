@@ -15,6 +15,9 @@ from common.protocol.constants import (
 )
 from common.protocol.control import serializer as control
 from common.protocol.internal import serializer as internal
+from common.config import env
+from common.storage import StateStore
+from common.storage.persistence_flow import PersistenceFlow
 from controllers.base.controller import Controller
 
 logger = logging.getLogger("Q4Counter")
@@ -37,7 +40,7 @@ class _ClientState:
 
 
 class Q4Counter(Controller):
-    def __init__(self, *args, out_queues=None, **kwargs):
+    def __init__(self, *args, out_queues=None, state_store=None, **kwargs):
         super().__init__(*args, **kwargs)
 
         if self.out_mw is None:
@@ -65,10 +68,37 @@ class Q4Counter(Controller):
             self.out_queues = [self.out_mw]
 
         self._states = {}
+        self._deltas = {}
+
+        state_dir = os.getenv("STATE_DIR")
+        self.store = state_store or (
+            StateStore(
+                base_dir=state_dir,
+                node_name=f"{self.controller_type}_{self.node_id}",
+                compact_every_wal_writes=env.state_compact_every_wal_writes(),
+            )
+            if state_dir
+            else None
+        )
+        self.persistence = (
+            PersistenceFlow(
+                self,
+                self.store,
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
+                reserve_step=env.seq_reserve_step(),
+            )
+            if self.store is not None
+            else None
+        )
+        if self.persistence is not None:
+            with self._msg_seq_lock:
+                for client_id, reserved in self.persistence.reserved_sequences().items():
+                    self._msg_seq[client_id] = reserved
 
         logger.info(
             f"[Q4Counter] Iniciado nodo {self.node_id} "
-            f"(tokenizers={self.tokenizers}, joins={len(self.out_queues)}, top={TOP_SIZE})"
+            f"(tokenizers={self.tokenizers}, joins={len(self.out_queues)}, top={TOP_SIZE}, "
+            f"persistence={self.store is not None})"
         )
 
     def _state(self, client_id):
@@ -78,26 +108,154 @@ class Q4Counter(Controller):
             self._states[client_id] = state
         return state
 
+    def _delta(self, client_id):
+        delta = self._deltas.get(client_id)
+        if delta is None:
+            delta = {
+                "counts_add": Counter(),
+                "processed_add": 0,
+                "total_add": 0,
+                "dones_add": [],
+                "seen_add": [],
+            }
+            self._deltas[client_id] = delta
+        return delta
+
+    def snapshot_client(self, client_id):
+        with self._lock:
+            state = self._state(client_id)
+            return {
+                "counts": Counter(state.counts),
+                "processed": state.processed,
+                "total": state.total,
+                "dones": set(state.dones),
+                "seen_articles": set(state.seen_articles),
+                "warned": state.warned,
+                "closed": state.closed,
+                "dedup": self.deduplicate.snapshot_client(client_id),
+            }
+
+    def restore_client(self, client_id, state):
+        if not state:
+            return
+
+        with self._lock:
+            current = self._state(client_id)
+            current.counts = Counter(state["counts"])
+            current.processed = state["processed"]
+            current.total = state["total"]
+            current.dones = set(state["dones"])
+            current.seen_articles = set(state["seen_articles"])
+            current.warned = state["warned"]
+            current.closed = state["closed"]
+            self._deltas[client_id] = self._delta(client_id)
+            self.deduplicate.restore_client(client_id, state.get("dedup"))
+
+    def pop_delta(self, client_id):
+        with self._lock:
+            delta = self._deltas.pop(client_id, None)
+            if delta is None:
+                delta = {}
+            delta["dedup"] = self.deduplicate.snapshot_client(client_id)
+            return delta
+
+    def apply_delta(self, client_id, delta):
+        with self._lock:
+            state = self._state(client_id)
+            state.counts.update(delta.get("counts_add", ()))
+            state.processed += delta.get("processed_add", 0)
+            state.total += delta.get("total_add", 0)
+            state.dones.update(delta.get("dones_add", ()))
+            state.seen_articles.update(delta.get("seen_add", ()))
+            state.warned = state.warned or delta.get("warned", False)
+            state.closed = state.closed or delta.get("closed", False)
+            self.deduplicate.restore_client(client_id, delta.get("dedup"))
+
+    def handle_control(self, msg_type, client_id, message, from_control):
+        self._handle_done(msg_type, client_id, message)
+
+    def _handle_data_message(self, msg_type, client_id, origin_node, msg_seq, message):
+        # Por esta cola llegan WORD_Q4; los DONE vienen por control.
+        if msg_type != InternalType.WORD_Q4:
+            raise ValueError(f"tipo inesperado para Q4 Counter: {msg_type}")
+
+        self._handle_wordlist(
+            client_id, origin_node, msg_seq,
+            message["articleId"], message["wordlist"]
+        )
+
     def _on_data(self, body, ack, nack):
         try:
             if body[0] >= CTRL_EOF:
                 msg_type, client_id, message = control.deserialize(body)
-                self._handle_done(msg_type, client_id, message)
+                if self.persistence is None or not self._is_client_closed(client_id):
+                    self.handle_control(msg_type, client_id, message, False)
             else:
                 msg_type, client_id, origin_node, msg_seq, message = internal.deserialize(body)
-                if msg_type != InternalType.WORD_Q4:
-                    raise ValueError(f"tipo inesperado para Q4 Counter: {msg_type}")
 
-                if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
-                    ack()
-                    return
+                if self.persistence is not None:
+                    if self.persistence.is_closed(client_id):
+                        if self.persistence.queue_ack(client_id, ack):
+                            self.persistence.flush()
+                        return
 
-                self._handle_wordlist(client_id, origin_node, msg_seq,
-                                      message["articleId"], message["wordlist"])
-            ack()
+                    if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
+                        self.persistence.mark_dirty(client_id)
+                        if self.persistence.queue_ack(client_id, ack):
+                            self.persistence.flush()
+                        return
+
+                    self.persistence.mark_dirty(client_id)
+
+                self._handle_data_message(
+                    msg_type, client_id, origin_node, msg_seq, message
+                )
+
+            if self.persistence is None:
+                ack()
+            elif self.persistence.queue_ack(client_id, ack):
+                self.persistence.flush()
         except Exception:
             logger.exception(f"[Q4Counter] Error procesando mensaje (nodo {self.node_id})")
             nack()
+
+    def _on_control(self, body, ack, nack):
+        if self.persistence is None:
+            try:
+                msg_type, client_id, message = control.deserialize(body)
+                self.handle_control(msg_type, client_id, message, True)
+                ack()
+            except Exception:
+                nack()
+            return
+
+        try:
+            msg_type, client_id, message = control.deserialize(body)
+            if not self._is_client_closed(client_id):
+                self.handle_control(msg_type, client_id, message, True)
+            self.persistence.persist_dirty()
+            self.persistence.persist_client(client_id)
+            self.persistence.schedule_flush(self.in_mw)
+            ack()
+        except Exception:
+            nack()
+
+    def next_msg_seq(self, client_id):
+        seq = super().next_msg_seq(client_id)
+        if self.persistence is not None:
+            self.persistence.reserve_sequence(client_id, seq)
+        return seq
+
+    def run(self):
+        try:
+            super().run()
+        finally:
+            if self.persistence is not None:
+                self.persistence.close()
+
+    def _close_persistence(self, client_id):
+        if self.persistence is not None:
+            self.persistence.close_client(client_id)
 
     def _handle_wordlist(self, client_id, origin_node, msg_seq, article_id, wordlist):
         with self._lock:
@@ -105,14 +263,19 @@ class Q4Counter(Controller):
             if state.closed:
                 return
 
+            delta = self._delta(client_id)
+
             if article_id not in state.seen_articles:
                 state.seen_articles.add(article_id)
+                delta["seen_add"].append(article_id)
 
                 # Sumo todas las palabaras de la lista
                 for word in wordlist:
                     state.counts[word] += 1
+                    delta["counts_add"][word] += 1
 
             state.processed += len(wordlist)
+            delta["processed_add"] += len(wordlist)
 
             if state.processed % PROGRESS_EVERY == 0:
                 logger.info(
@@ -147,6 +310,9 @@ class Q4Counter(Controller):
 
             state.dones.add(key)
             state.total += message["quantity"]
+            delta = self._delta(client_id)
+            delta["dones_add"].append(key)
+            delta["total_add"] += message["quantity"]
             logger.info(
                 "[Q4Counter] DONE client=%s from_tokenizer=%s dones=%s/%s "
                 "total=%s processed=%s",
@@ -202,6 +368,7 @@ class Q4Counter(Controller):
             f"(primero={top[0] if top else None})"
         )
 
+        self._close_persistence(client_id)
         state.counts = Counter()
         state.seen_articles.clear()
         state.closed = True
@@ -209,8 +376,11 @@ class Q4Counter(Controller):
     def handle_article(self, client_id, article):
         pass
 
-    def handle_control(self, msg_type, client_id, message, from_control):
-        pass
+    def _is_client_closed(self, client_id):
+        if self.persistence is not None and self.persistence.is_closed(client_id):
+            return True
+        with self._lock:
+            return self._state(client_id).closed
 
     def stop(self):
         super().stop()

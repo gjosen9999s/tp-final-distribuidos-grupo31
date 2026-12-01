@@ -51,22 +51,22 @@ class StateStore:
         self,
         base_dir: str | Path,
         node_name: str,
-        compact_every_batches: int = 50,
+        compact_every_wal_writes: int = 50,
     ) -> None:
         self._validate_name(node_name, "node_name")
-        if compact_every_batches < 1:
-            raise ValueError("compact_every_batches debe ser >= 1")
+        if compact_every_wal_writes < 1:
+            raise ValueError("compact_every_wal_writes debe ser >= 1")
 
         self.base_dir = Path(base_dir)
         self.node_name = node_name
-        self.compact_every_batches = compact_every_batches
+        self.compact_every_wal_writes = compact_every_wal_writes
         self._node_dir = self.base_dir / self.node_name
 
         self._meta_lock = threading.Lock()
         self._scope_locks: dict[str, threading.RLock] = {}
         self._wal_files: dict[str, BinaryIO] = {}
         self._last_cid: dict[str, int] = {}
-        self._batches_since_compact: dict[str, int] = {}
+        self._wal_writes_since_compact: dict[str, int] = {}
         self._initialized_scopes: set[str] = set()
         self._closed = False
 
@@ -111,7 +111,7 @@ class StateStore:
             self.load(scope)
         else:
             self._last_cid[scope] = 0
-            self._batches_since_compact[scope] = 0
+            self._wal_writes_since_compact[scope] = 0
             self._initialized_scopes.add(scope)
 
     @staticmethod
@@ -165,8 +165,8 @@ class StateStore:
             os.fsync(fh.fileno())
 
             self._last_cid[scope] = cid
-            self._batches_since_compact[scope] = (
-                self._batches_since_compact.get(scope, 0) + 1
+            self._wal_writes_since_compact[scope] = (
+                self._wal_writes_since_compact.get(scope, 0) + 1
             )
             return cid
 
@@ -196,7 +196,7 @@ class StateStore:
         self._validate_name(scope, "scope")
         with self._get_scope_lock(scope):
             self._check_open()
-            return self._batches_since_compact.get(scope, 0) >= self.compact_every_batches
+            return self._wal_writes_since_compact.get(scope, 0) >= self.compact_every_wal_writes
 
     def save_snapshot(
         self,
@@ -243,7 +243,7 @@ class StateStore:
                 self._fsync_dir(scope_dir)
 
             self._last_cid[scope] = cid
-            self._batches_since_compact[scope] = 0
+            self._wal_writes_since_compact[scope] = 0
             return cid
 
     @classmethod
@@ -366,7 +366,7 @@ class StateStore:
             scope_dir = self._scope_dir(scope)
             if not scope_dir.exists():
                 self._last_cid[scope] = 0
-                self._batches_since_compact[scope] = 0
+                self._wal_writes_since_compact[scope] = 0
                 self._initialized_scopes.add(scope)
                 return None, [], 0
 
@@ -396,7 +396,7 @@ class StateStore:
                             max_cid = cid
 
             self._last_cid[scope] = max_cid
-            self._batches_since_compact[scope] = len(pending_deltas)
+            self._wal_writes_since_compact[scope] = len(pending_deltas)
             self._initialized_scopes.add(scope)
             return snapshot_state, pending_deltas, max_cid
 
@@ -418,7 +418,7 @@ class StateStore:
             self._check_open()
             self._close_wal_handle(scope)
             self._last_cid.pop(scope, None)
-            self._batches_since_compact.pop(scope, None)
+            self._wal_writes_since_compact.pop(scope, None)
             self._initialized_scopes.discard(scope)
 
             scope_dir = self._scope_dir(scope)

@@ -58,7 +58,7 @@ class Q5AverageNFilter(Controller):
         # Cantidad esperada de Counters y Accumulators
         self.q5_counters_qty = max(1, int(os.getenv("COUNTER_COUNT", "1")))
         self.q5_accumulators_qty = max(1, int(os.getenv("ACCUMULATOR_COUNT", "1")))
-        self.persist_batch_size = max(1, int(os.getenv("PERSIST_BATCH_SIZE", "50")))
+        self.persist_ack_batch_size = max(1, int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")))
 
         self._states = {}
         self._closed_clients = set()
@@ -74,7 +74,7 @@ class Q5AverageNFilter(Controller):
             StateStore(
                 base_dir=state_dir,
                 node_name=f"{self.controller_type}_{self.node_id}",
-                compact_every_batches=env.state_compact_every_batches(),
+                compact_every_wal_writes=env.state_compact_every_wal_writes(),
             )
             if state_dir
             else None
@@ -300,7 +300,7 @@ class Q5AverageNFilter(Controller):
                         else:
                             with self._lock:
                                 self._cand_pending_acks.append(ack)
-                                should_flush = len(self._cand_pending_acks) >= self.persist_batch_size
+                                should_flush = len(self._cand_pending_acks) >= self.persist_ack_batch_size
                             if should_flush:
                                 self._flush_cand_batch()
                         return
@@ -327,7 +327,7 @@ class Q5AverageNFilter(Controller):
                 self._cand_pending_acks.append(ack)
                 should_flush = (
                     client_id in self._closed_clients
-                    or len(self._cand_pending_acks) >= self.persist_batch_size
+                    or len(self._cand_pending_acks) >= self.persist_ack_batch_size
                 )
             if should_flush:
                 self._flush_cand_batch()

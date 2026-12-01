@@ -56,7 +56,7 @@ class Q2Filter(Controller):
             StateStore(
                 base_dir=state_dir,
                 node_name=f"{self.controller_type}_{self.node_id}",
-                compact_every_batches=env.state_compact_every_batches(),
+                compact_every_wal_writes=env.state_compact_every_wal_writes(),
             )
             if state_dir
             else None
@@ -65,7 +65,7 @@ class Q2Filter(Controller):
             PersistenceFlow(
                 self,
                 self.store,
-                batch_size=int(os.getenv("PERSIST_BATCH_SIZE", "50")),
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
                 reserve_step=env.seq_reserve_step(),
             )
             if self.store is not None

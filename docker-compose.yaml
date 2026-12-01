@@ -290,6 +290,9 @@ services:
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "0"
+      STATE_DIR: /state
+    volumes:
+      - q3_reduce_0_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -311,6 +314,9 @@ services:
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "1"
+      STATE_DIR: /state
+    volumes:
+      - q3_reduce_1_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -332,6 +338,9 @@ services:
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "2"
+      STATE_DIR: /state
+    volumes:
+      - q3_reduce_2_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -353,6 +362,9 @@ services:
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "3"
+      STATE_DIR: /state
+    volumes:
+      - q3_reduce_3_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -374,6 +386,9 @@ services:
       CONTROLLER_COUNT: "1"
       PARTITIONS: "4"
       NODE_ID: "0"
+      STATE_DIR: /state
+    volumes:
+      - q3_join_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -518,6 +533,9 @@ services:
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "0"
+      STATE_DIR: /state
+    volumes:
+      - q4_counter_0_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -538,6 +556,9 @@ services:
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "1"
+      STATE_DIR: /state
+    volumes:
+      - q4_counter_1_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -558,6 +579,9 @@ services:
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "2"
+      STATE_DIR: /state
+    volumes:
+      - q4_counter_2_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -578,6 +602,9 @@ services:
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "3"
+      STATE_DIR: /state
+    volumes:
+      - q4_counter_3_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -599,6 +626,9 @@ services:
       PARTITIONS: "4"
       NODE_ID: "0"
       TOP_SIZE: "20"
+      STATE_DIR: /state
+    volumes:
+      - q4_join_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -788,6 +818,16 @@ volumes:
   q1_1_state:
   q2_0_state:
   q2_1_state:
+  q3_reduce_0_state:
+  q3_reduce_1_state:
+  q3_reduce_2_state:
+  q3_reduce_3_state:
+  q3_join_state:
+  q4_counter_0_state:
+  q4_counter_1_state:
+  q4_counter_2_state:
+  q4_counter_3_state:
+  q4_join_state:
   q5_counter_0_state:
   q5_counter_1_state:
   q5_accumulator_0_state:

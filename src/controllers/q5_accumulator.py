@@ -42,7 +42,7 @@ class Q5Accumulator(Controller):
 
         # Cantidad de Q5Counter que producen para esta particion
         self.q5_counters_qty = max(1, int(os.getenv("COUNTER_COUNT", "1")))
-        self.persist_batch_size = max(1, int(os.getenv("PERSIST_BATCH_SIZE", "50")))
+        self.persist_ack_batch_size = max(1, int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")))
         self._states = {}
         self._closed_clients = set()
 
@@ -56,7 +56,7 @@ class Q5Accumulator(Controller):
             StateStore(
                 base_dir=state_dir,
                 node_name=f"{self.controller_type}_{self.node_id}",
-                compact_every_batches=env.state_compact_every_batches(),
+                compact_every_wal_writes=env.state_compact_every_wal_writes(),
             )
             if state_dir
             else None
@@ -255,7 +255,7 @@ class Q5Accumulator(Controller):
                     else:
                         with self._lock:
                             self._pending_acks.append(ack)
-                            should_flush = len(self._pending_acks) >= self.persist_batch_size
+                            should_flush = len(self._pending_acks) >= self.persist_ack_batch_size
                         if should_flush:
                             self._flush_batch()
                     return
@@ -277,7 +277,7 @@ class Q5Accumulator(Controller):
                 self._pending_acks.append(ack)
                 should_flush = (
                     client_id in self._closed_clients
-                    or len(self._pending_acks) >= self.persist_batch_size
+                    or len(self._pending_acks) >= self.persist_ack_batch_size
                 )
             if should_flush:
                 self._flush_batch()

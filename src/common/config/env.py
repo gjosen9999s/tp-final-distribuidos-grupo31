@@ -80,8 +80,8 @@ def state_dir():
     return _get("STATE_DIR", constants.STATE_DIR)
 
 
-def state_compact_every_batches():
-    return _get("STATE_COMPACT_EVERY_BATCHES", constants.STATE_COMPACT_EVERY_BATCHES, int)
+def state_compact_every_wal_writes():
+    return _get("STATE_COMPACT_EVERY_WAL_WRITES", constants.STATE_COMPACT_EVERY_WAL_WRITES, int)
 
 
 def seq_reserve_step():
