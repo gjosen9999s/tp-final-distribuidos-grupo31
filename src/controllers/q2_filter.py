@@ -122,6 +122,11 @@ class Q2Filter(Controller):
             if self.persistence is not None:
                 self.persistence.close()
 
+    def _is_client_closed(self, client_id):
+        if self.persistence is not None and self.persistence.is_closed(client_id):
+            return True
+        return self.group.is_closed(client_id)
+
     def _on_data(self, body, ack, nack):
         if self.persistence is None:
             super()._on_data(body, ack, nack)
@@ -130,11 +135,17 @@ class Q2Filter(Controller):
         try:
             if body[0] >= CTRL_EOF:
                 msg_type, client_id, message = control.deserialize(body)
-                self.handle_control(msg_type, client_id, message, False)
+                if not self.persistence.is_closed(client_id):
+                    self.handle_control(msg_type, client_id, message, False)
             else:
                 msg_type, client_id, origin_node, msg_seq, article = internal.deserialize(body)
                 if msg_type != InternalType.ARTICLE:
                     raise ValueError(f"tipo interno inesperado: {msg_type}")
+
+                if self.persistence.is_closed(client_id):
+                    if self.persistence.queue_ack(client_id, ack):
+                        self.persistence.flush()
+                    return
 
                 if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
                     self.persistence.mark_dirty(client_id)
@@ -159,6 +170,7 @@ class Q2Filter(Controller):
             self.handle_control(msg_type, client_id, message, True)
             self.persistence.persist_dirty()
             self.persistence.persist_client(client_id)
+            self.persistence.schedule_flush(self.in_mw)
             ack()
         except Exception:
             nack()
@@ -195,22 +207,18 @@ class Q2Filter(Controller):
 
     def _handle_article(self, client_id, article):
         with self._lock:
-            if self.group.is_closed(client_id):
+            if self._is_client_closed(client_id):
                 return
-
-            if self.persistence is not None:
-                self.persistence.mark_dirty(client_id)
 
             matches = self._matches(article)
 
             if matches and article.articleId is not None:
-                emitted = self.emitted_article_ids.setdefault(client_id, set())
-
-                if article.articleId in emitted:
+                emitted = self.emitted_article_ids.get(client_id)
+                if emitted is not None and article.articleId in emitted:
+                    if self.persistence is not None:
+                        self.persistence.mark_dirty(client_id)
                     self.group.on_processed(client_id)
                     return
-
-                emitted.add(article.articleId)
 
         image = self.image_client.download(article.imageUrl) if matches else None
         logger.debug(
@@ -224,17 +232,23 @@ class Q2Filter(Controller):
             )
 
         with self._lock:
-            if self.group.is_closed(client_id):
+            if self._is_client_closed(client_id):
                 return
 
             if matches:
-                self.group.add_emitted(client_id)
-                self._send_result(client_id, article, image)
-                logger.info(
-                    f"[Q2Filter] Cliente ID={client_id} MATCH doc={article.docId} "
-                    f"name={article.name!r} imagen={len(image or b'')} bytes"
-                )
+                emitted = self.emitted_article_ids.setdefault(client_id, set())
+                if article.articleId is None or article.articleId not in emitted:
+                    self._send_result(client_id, article, image)
+                    if article.articleId is not None:
+                        emitted.add(article.articleId)
+                    self.group.add_emitted(client_id)
+                    logger.info(
+                        f"[Q2Filter] Cliente ID={client_id} MATCH doc={article.docId} "
+                        f"name={article.name!r} imagen={len(image or b'')} bytes"
+                    )
 
+            if self.persistence is not None:
+                self.persistence.mark_dirty(client_id)
             self.group.on_processed(client_id)
 
     def handle_control(self, msg_type, client_id, message, from_control):
@@ -243,6 +257,8 @@ class Q2Filter(Controller):
             f"(origen={'control' if from_control else 'datos'})"
         )
         with self._lock:
+            if self._is_client_closed(client_id):
+                return
             if self.persistence is not None:
                 self.persistence.mark_dirty(client_id)
             self.group.on_control(msg_type, client_id, message, from_control)

@@ -26,6 +26,10 @@ class PersistenceFlow:
         self._dirty_clients = set()
         self._closed_clients = set()
         self._reserved_seqs = {}
+        self._use_deltas = (
+            callable(getattr(owner, "pop_delta", None))
+            and callable(getattr(owner, "apply_delta", None))
+        )
         self._restore()
 
     def is_closed(self, client_id):
@@ -53,6 +57,18 @@ class PersistenceFlow:
 
         for ack in acks:
             ack()
+
+    def schedule_flush(self, middleware):
+        with self._lock:
+            if not self._pending_acks:
+                return
+
+        conn = getattr(middleware, "connection", None)
+        if conn is not None and getattr(conn, "is_open", False):
+            try:
+                conn.add_callback_threadsafe(self.flush)
+            except Exception:
+                pass
 
     def persist_client(self, client_id):
         with self._persist_lock:
@@ -113,31 +129,40 @@ class PersistenceFlow:
                 continue
 
             snapshot, deltas, _ = self.store.load(scope)
-            latest = deltas[-1] if deltas else snapshot
-            if latest is not None:
-                self.owner.restore_client(client_id, latest)
+            if self._use_deltas:
+                if snapshot is not None:
+                    self.owner.restore_client(client_id, snapshot)
+                for delta in deltas:
+                    self.owner.apply_delta(client_id, delta)
+            else:
+                latest = deltas[-1] if deltas else snapshot
+                if latest is not None:
+                    self.owner.restore_client(client_id, latest)
 
     def _persist_client(self, client_id):
         with self._lock:
             if client_id in self._closed_clients:
                 self._dirty_clients.discard(client_id)
                 return
-
-        state = self.owner.snapshot_client(client_id)
-
-        with self._lock:
-            if client_id in self._closed_clients:
-                self._dirty_clients.discard(client_id)
-                return
             self._dirty_clients.discard(client_id)
 
-        if state is None:
-            return
-
         scope = f"client_{client_id}"
-        checkpoint = self.store.append_wal(scope, state)
-        if self.store.should_compact(scope):
-            self.store.save_snapshot(scope, state, checkpoint_id=checkpoint)
+        if self._use_deltas:
+            delta = self.owner.pop_delta(client_id)
+            if delta is None:
+                return
+            checkpoint = self.store.append_wal(scope, delta)
+            if self.store.should_compact(scope):
+                full_state = self.owner.snapshot_client(client_id)
+                if full_state is not None:
+                    self.store.save_snapshot(scope, full_state, checkpoint_id=checkpoint)
+        else:
+            state = self.owner.snapshot_client(client_id)
+            if state is None:
+                return
+            checkpoint = self.store.append_wal(scope, state)
+            if self.store.should_compact(scope):
+                self.store.save_snapshot(scope, state, checkpoint_id=checkpoint)
 
         with self._lock:
             if client_id in self._closed_clients:
