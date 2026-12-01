@@ -1,0 +1,160 @@
+"""Persistencia de estado por cliente para controllers."""
+
+import threading
+
+
+class PersistenceFlow:
+    def __init__(
+        self,
+        owner,
+        store,
+        batch_size=50,
+        compact_every_batches=50,
+        reserve_step=200,
+    ):
+        if store is None:
+            raise ValueError("PersistenceFlow necesita un StateStore")
+
+        self.owner = owner
+        self.store = store
+        self.batch_size = max(1, batch_size)
+        self.compact_every_batches = max(1, compact_every_batches)
+        self.reserve_step = max(1, reserve_step)
+        self._lock = threading.Lock()
+        self._persist_lock = threading.RLock()
+        self._pending_acks = []
+        self._dirty_clients = set()
+        self._closed_clients = set()
+        self._reserved_seqs = {}
+        self._restore()
+
+    def is_closed(self, client_id):
+        with self._lock:
+            return client_id in self._closed_clients
+
+    def mark_dirty(self, client_id):
+        with self._lock:
+            self._dirty_clients.add(client_id)
+
+    def queue_ack(self, client_id, ack):
+        with self._lock:
+            self._pending_acks.append(ack)
+            return (
+                client_id in self._closed_clients
+                or len(self._pending_acks) >= self.batch_size
+            )
+
+    def flush(self):
+        with self._persist_lock:
+            self._persist_dirty()
+            with self._lock:
+                acks = list(self._pending_acks)
+                self._pending_acks.clear()
+
+        for ack in acks:
+            ack()
+
+    def persist_client(self, client_id):
+        with self._persist_lock:
+            self._persist_client(client_id)
+
+    def persist_dirty(self):
+        with self._persist_lock:
+            self._persist_dirty()
+
+    def close_client(self, client_id):
+        with self._lock:
+            if client_id in self._closed_clients:
+                return
+
+            self._dirty_clients.discard(client_id)
+            self._closed_clients.add(client_id)
+            self._reserved_seqs.pop(client_id, None)
+            self._persist_global_locked()
+            self.store.clear(f"client_{client_id}")
+
+    def reserve_sequence(self, client_id, seq):
+        with self._lock:
+            reserved = self._reserved_seqs.get(client_id, 0)
+            if seq <= reserved:
+                return
+
+            step = self.reserve_step
+            new_reserved = ((seq // step) + 1) * step
+            self._reserved_seqs[client_id] = new_reserved
+            self._persist_global_locked()
+
+    def reserved_sequences(self):
+        with self._lock:
+            return dict(self._reserved_seqs)
+
+    def close(self):
+        self.store.close()
+
+    def _restore(self):
+        snapshot, deltas, _ = self.store.load("global")
+        latest = deltas[-1] if deltas else snapshot
+
+        if latest:
+            self._closed_clients = set(latest.get("closed_clients", ()))
+            self._reserved_seqs = dict(latest.get("reserved_seqs", {}))
+
+        for scope in self.store.list_scopes():
+            if scope == "global" or not scope.startswith("client_"):
+                continue
+
+            raw_id = scope.split("_", 1)[1]
+            if not raw_id.isdigit():
+                continue
+
+            client_id = int(raw_id)
+            if client_id in self._closed_clients:
+                self.store.clear(scope)
+                continue
+
+            snapshot, deltas, _ = self.store.load(scope)
+            latest = deltas[-1] if deltas else snapshot
+            if latest is not None:
+                self.owner.restore_client(client_id, latest)
+
+    def _persist_client(self, client_id):
+        with self._lock:
+            if client_id in self._closed_clients:
+                self._dirty_clients.discard(client_id)
+                return
+
+        state = self.owner.snapshot_client(client_id)
+
+        with self._lock:
+            if client_id in self._closed_clients:
+                self._dirty_clients.discard(client_id)
+                return
+            self._dirty_clients.discard(client_id)
+
+        if state is None:
+            return
+
+        scope = f"client_{client_id}"
+        checkpoint = self.store.append_wal(scope, state)
+        if self.store.should_compact(scope):
+            self.store.save_snapshot(scope, state, checkpoint_id=checkpoint)
+
+        with self._lock:
+            if client_id in self._closed_clients:
+                self.store.clear(scope)
+
+    def _persist_dirty(self):
+        with self._lock:
+            clients = list(self._dirty_clients)
+
+        for client_id in clients:
+            self._persist_client(client_id)
+
+    def _persist_global_locked(self):
+        state = {
+            "closed_clients": set(self._closed_clients),
+            "reserved_seqs": dict(self._reserved_seqs),
+        }
+        checkpoint = self.store.append_wal("global", state)
+        if self.store.should_compact("global"):
+            self.store.save_snapshot("global", state, checkpoint_id=checkpoint)

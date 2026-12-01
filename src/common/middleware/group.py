@@ -58,6 +58,31 @@ class GroupCoordinator:
         with self._lock:
             return self._state(client_id).closed
 
+    def snapshot_state(self, client_id):
+        with self._lock:
+            state = self._states.get(client_id)
+            if state is None:
+                return None
+
+            return {
+                "total": state.total,
+                "processed": state.processed,
+                "last_reported": state.last_reported,
+                "sum": state.sum,
+                "emitted": state.emitted,
+                "flush_mode": state.flush_mode,
+                "flushed": state.flushed,
+                "closed": state.closed,
+                "flush_id": state.flush_id,
+            }
+
+    def restore_state(self, client_id, snapshot):
+        if not snapshot:
+            return
+
+        with self._lock:
+            self._states[client_id] = _GroupState(**snapshot)
+
     def add_emitted(self, client_id, quantity=1):
         with self._lock:
             self._state(client_id).emitted += quantity

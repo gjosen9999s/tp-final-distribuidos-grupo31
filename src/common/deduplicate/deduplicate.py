@@ -61,3 +61,27 @@ class DeduplicateWindow:
 
             for key in keys:
                 self.states.pop(key, None)
+
+    def snapshot_client(self, client_id):
+        with self.lock:
+            snapshot = {}
+
+            for key, state in self.states.items():
+                if key[0] == client_id:
+                    snapshot[key[1]] = {
+                        "highest": state["highest"],
+                        "seen": set(state["seen"]),
+                    }
+
+            return snapshot
+
+    def restore_client(self, client_id, snapshot):
+        if not snapshot:
+            return
+
+        with self.lock:
+            for origin_node, state in snapshot.items():
+                self.states[(client_id, origin_node)] = {
+                    "highest": state["highest"],
+                    "seen": set(state["seen"]),
+                }

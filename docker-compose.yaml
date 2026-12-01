@@ -54,6 +54,9 @@ services:
       PROGRESS_BATCH_SIZE: "100"
       CONTROLLER_COUNT: "2"
       NODE_ID: "0"
+      STATE_DIR: /state
+    volumes:
+      - q1_0_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -74,6 +77,9 @@ services:
       PROGRESS_BATCH_SIZE: "100"
       CONTROLLER_COUNT: "2"
       NODE_ID: "1"
+      STATE_DIR: /state
+    volumes:
+      - q1_1_state:/state
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -549,7 +555,7 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
-  
+
   q4_counter_3:
     build: .
     container_name: q4_counter_3
@@ -722,7 +728,7 @@ services:
     depends_on:
       article_handler:
         condition: service_healthy
-# 
+#
   client_3:
     build: .
     container_name: client_3
@@ -746,7 +752,7 @@ services:
     depends_on:
       article_handler:
         condition: service_healthy
-# 
+#
   client_4:
     build: .
     container_name: client_4
@@ -772,6 +778,8 @@ services:
         condition: service_healthy
 
 volumes:
+  q1_0_state:
+  q1_1_state:
   q5_counter_0_state:
   q5_counter_1_state:
   q5_accumulator_0_state:
