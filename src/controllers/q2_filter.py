@@ -66,7 +66,6 @@ class Q2Filter(Controller):
                 self,
                 self.store,
                 batch_size=int(os.getenv("PERSIST_BATCH_SIZE", "50")),
-                compact_every_batches=env.state_compact_every_batches(),
                 reserve_step=env.seq_reserve_step(),
             )
             if self.store is not None
@@ -121,6 +120,11 @@ class Q2Filter(Controller):
         finally:
             if self.persistence is not None:
                 self.persistence.close()
+
+    def stop(self):
+        super().stop()
+        if self.persistence is not None and self._control_thread is None:
+            self.persistence.close()
 
     def _is_client_closed(self, client_id):
         if self.persistence is not None and self.persistence.is_closed(client_id):
@@ -194,6 +198,7 @@ class Q2Filter(Controller):
         if self.persistence is not None:
             self.persistence.close_client(client_id)
         self.emitted_article_ids.pop(client_id, None)
+        self.deduplicate.clear_client(client_id)
 
     def handle_article(self, client_id, article):
         try:

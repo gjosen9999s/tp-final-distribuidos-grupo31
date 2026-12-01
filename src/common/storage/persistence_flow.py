@@ -9,7 +9,6 @@ class PersistenceFlow:
         owner,
         store,
         batch_size=50,
-        compact_every_batches=50,
         reserve_step=200,
     ):
         if store is None:
@@ -18,7 +17,6 @@ class PersistenceFlow:
         self.owner = owner
         self.store = store
         self.batch_size = max(1, batch_size)
-        self.compact_every_batches = max(1, compact_every_batches)
         self.reserve_step = max(1, reserve_step)
         self._lock = threading.Lock()
         self._persist_lock = threading.RLock()

@@ -58,7 +58,6 @@ class Q1Controller(Controller):
                 self,
                 self.store,
                 batch_size=int(os.getenv("PERSIST_BATCH_SIZE", "50")),
-                compact_every_batches=env.state_compact_every_batches(),
                 reserve_step=env.seq_reserve_step(),
             )
             if self.store is not None
@@ -112,6 +111,11 @@ class Q1Controller(Controller):
             if self.persistence is not None:
                 self.persistence.close()
 
+    def stop(self):
+        super().stop()
+        if self.persistence is not None and self._control_thread is None:
+            self.persistence.close()
+
     def _send_done(self, client_id, quantity):
         logger.info(
             "DONE client=%s node=%s emitted=%s",
@@ -135,6 +139,7 @@ class Q1Controller(Controller):
         self.emitted_article_ids.pop(client_id, None)
         self._seen.pop(client_id, None)
         self._matched.pop(client_id, None)
+        self.deduplicate.clear_client(client_id)
 
     def _is_client_closed(self, client_id):
         if self.persistence is not None and self.persistence.is_closed(client_id):
