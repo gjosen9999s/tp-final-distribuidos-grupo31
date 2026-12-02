@@ -6,6 +6,7 @@ Formato binario de cada frame (tanto en snapshot.bin como en wal.bin):
 
 from __future__ import annotations
 
+import logging
 import os
 import pickle
 import shutil
@@ -14,6 +15,8 @@ import threading
 import zlib
 from pathlib import Path
 from typing import Any, BinaryIO
+
+logger = logging.getLogger("persistence")
 
 _FRAME_HEADER = struct.Struct("!II")
 _FRAME_HEADER_SIZE = _FRAME_HEADER.size  # 8 bytes: 4B length + 4B crc32
@@ -168,6 +171,13 @@ class StateStore:
             self._wal_writes_since_compact[scope] = (
                 self._wal_writes_since_compact.get(scope, 0) + 1
             )
+            logger.debug(
+                "WAL_APPEND node=%s scope=%s cid=%s bytes=%s",
+                self.node_name,
+                scope,
+                cid,
+                len(frame),
+            )
             return cid
 
     def _close_wal_handle(self, scope: str) -> None:
@@ -244,6 +254,13 @@ class StateStore:
 
             self._last_cid[scope] = cid
             self._wal_writes_since_compact[scope] = 0
+            logger.info(
+                "SNAPSHOT node=%s scope=%s cid=%s kb=%.1f",
+                self.node_name,
+                scope,
+                cid,
+                len(frame) / 1024.0,
+            )
             return cid
 
     @classmethod
@@ -286,6 +303,13 @@ class StateStore:
 
     @staticmethod
     def _truncate_wal(fh: BinaryIO, valid_offset: int) -> None:
+        file_size = os.fstat(fh.fileno()).st_size
+        logger.warning(
+            "WAL_TRUNCATE path=%s valid_offset=%s discarded_bytes=%s",
+            fh.name,
+            valid_offset,
+            max(0, file_size - valid_offset),
+        )
         fh.truncate(valid_offset)
         fh.flush()
         os.fsync(fh.fileno())
@@ -375,6 +399,12 @@ class StateStore:
             for tmp_name in (_SNAPSHOT_TMP, _WAL_TMP):
                 tmp_path = scope_dir / tmp_name
                 if tmp_path.exists():
+                    logger.warning(
+                        "TMP_CLEANUP node=%s scope=%s file=%s",
+                        self.node_name,
+                        scope,
+                        tmp_name,
+                    )
                     tmp_path.unlink()
                     removed_tmp = True
             if removed_tmp:
@@ -398,6 +428,15 @@ class StateStore:
             self._last_cid[scope] = max_cid
             self._wal_writes_since_compact[scope] = len(pending_deltas)
             self._initialized_scopes.add(scope)
+            if snapshot_state is not None or pending_deltas:
+                logger.info(
+                    "LOAD node=%s scope=%s snapshot_cid=%s wal_deltas=%s max_cid=%s",
+                    self.node_name,
+                    scope,
+                    snapshot_cid,
+                    len(pending_deltas),
+                    max_cid,
+                )
             return snapshot_state, pending_deltas, max_cid
 
     def list_scopes(self) -> list[str]:
@@ -426,6 +465,7 @@ class StateStore:
                 shutil.rmtree(scope_dir)
                 if self._node_dir.exists():
                     self._fsync_dir(self._node_dir)
+                logger.info("CLEAR node=%s scope=%s", self.node_name, scope)
 
     def close(self) -> None:
         """Espera a que drenen las operaciones en vuelo y cierra todos los archivos."""

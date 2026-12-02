@@ -90,6 +90,7 @@ def main():
         "Q2Filter",
         "Q4Counter",
         "Q4Join",
+        "persistence",
     ):
         logging.getLogger(name).setLevel(log_level)
 
