@@ -7,8 +7,7 @@ send_all / recv_all garantizan procesar TODOS los bytes (evitan short read/write
 
 import socket
 
-from . import serializer
-from .serializer import UINT32_SIZE
+from ..binary import UINT32_SIZE, deserialize_uint32, serialize_uint32
 
 
 def send_all(sock: socket.socket, data: bytes) -> None:
@@ -32,11 +31,11 @@ def recv_all(sock: socket.socket, size: int) -> bytes:
 
 
 def send_message(sock: socket.socket, payload: bytes) -> None:
-    send_all(sock, serializer.serialize_uint32(len(payload)) + payload)
+    send_all(sock, serialize_uint32(len(payload)) + payload)
 
 
 def recv_message(sock: socket.socket, max_frame=None) -> bytes:
-    size = serializer.deserialize_uint32(recv_all(sock, UINT32_SIZE))
+    size = deserialize_uint32(recv_all(sock, UINT32_SIZE))
     if max_frame is not None and size > max_frame:
         raise ValueError(f"frame demasiado grande: {size}")
     return recv_all(sock, size)

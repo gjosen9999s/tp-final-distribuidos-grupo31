@@ -1,13 +1,8 @@
 """Serialización del plano de control (EOF/PROGRESS/DONE/FLUSH)."""
 
 from ..constants import CTRL_DONE, CTRL_EOF, CTRL_FLUSH, CTRL_PROGRESS, ControlType
-from ..external.serializer import (
-    Reader,
-    serialize_uint8,
-    serialize_uint16,
-    serialize_uint32,
-)
-from ..internal.serializer import serialize_internal_header, read_internal_header
+from ..binary import Reader, serialize_uint8, serialize_uint16, serialize_uint32
+from ..header import read_internal_header, serialize_internal_header
 
 
 def serialize_eof(client_id, origin_node, msg_seq, total):
