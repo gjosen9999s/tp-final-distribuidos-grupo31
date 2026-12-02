@@ -1,6 +1,7 @@
 services:
   rabbitmq:
     image: rabbitmq:3-management
+    cpus: "1.0"
     mem_limit: 2g
     ports:
       - "5672:5672"
@@ -727,6 +728,7 @@ services:
   client_2:
     build: .
     container_name: client_2
+    profiles: ["multi"]
     command: ["python", "-m", "client.main"]
     environment:
       INPUT_FILE: /data/client_2/input/wiki_sample_2.parquet
@@ -751,6 +753,7 @@ services:
   client_3:
     build: .
     container_name: client_3
+    profiles: ["multi"]
     command: ["python", "-m", "client.main"]
     environment:
       INPUT_FILE: /data/client_3/input/wiki_sample_3.parquet
@@ -775,6 +778,7 @@ services:
   client_4:
     build: .
     container_name: client_4
+    profiles: ["multi"]
     command: ["python", "-m", "client.main"]
     environment:
       INPUT_FILE: /data/client_4/input/wiki_sample_4.parquet
