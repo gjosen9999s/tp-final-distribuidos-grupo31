@@ -1,1 +1,0 @@
-"""Consume la logs queue."""

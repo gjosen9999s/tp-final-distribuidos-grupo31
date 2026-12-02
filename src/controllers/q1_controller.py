@@ -1,18 +1,24 @@
 """Q1: artículos en inglés hasta 2020."""
 
 import logging
+import os
 from collections import Counter
 
+from common.config import env
 from common.middleware.group import GroupCoordinator
 from common.protocol.constants import (
+    CTRL_EOF,
     CTRL_Q1,
     FLAG_IS_LAST_PART,
     LANG_EN,
+    InternalType,
     ResultType,
 )
 from common.protocol.control import serializer as control
 from common.protocol.external import serializer as external
 from common.protocol.internal import serializer as internal
+from common.storage import StateStore
+from common.storage.persistence_flow import PersistenceFlow
 from controllers.base.controller import Controller
 
 logger = logging.getLogger("q1")
@@ -20,7 +26,7 @@ PROGRESS_EVERY = 5000
 
 
 class Q1Controller(Controller):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, state_store=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._seen = Counter()
         self._matched = Counter()
@@ -37,11 +43,78 @@ class Q1Controller(Controller):
         # Control de duplicados logicos
         self.emitted_article_ids = {}
 
+        state_dir = os.getenv("STATE_DIR")
+        self.store = state_store or (
+            StateStore(
+                base_dir=state_dir,
+                node_name=f"{self.controller_type}_{self.node_id}",
+                compact_every_wal_writes=env.state_compact_every_wal_writes(),
+            )
+            if state_dir
+            else None
+        )
+        self.persistence = (
+            PersistenceFlow(
+                self,
+                self.store,
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
+                reserve_step=env.seq_reserve_step(),
+            )
+            if self.store is not None
+            else None
+        )
+        if self.persistence is not None:
+            with self._msg_seq_lock:
+                for client_id, reserved in self.persistence.reserved_sequences().items():
+                    self._msg_seq[client_id] = reserved
+
         logger.info(
-            "START node=%s/%s",
+            "START node=%s/%s persistence=%s",
             self.node_id,
             self.controller_count,
+            self.store is not None,
         )
+
+    def snapshot_client(self, client_id):
+        with self._lock:
+            return {
+                "seen": self._seen[client_id],
+                "matched": self._matched[client_id],
+                "emitted_article_ids": set(self.emitted_article_ids.get(client_id, set())),
+                "group": self.group.snapshot_state(client_id),
+                "dedup": self.deduplicate.snapshot_client(client_id),
+                "group_dedup": self.group.deduplicate.snapshot_client(client_id),
+            }
+
+    def restore_client(self, client_id, state):
+        if not state:
+            return
+
+        with self._lock:
+            self._seen[client_id] = state["seen"]
+            self._matched[client_id] = state["matched"]
+            self.emitted_article_ids[client_id] = set(state["emitted_article_ids"])
+            self.group.restore_state(client_id, state.get("group"))
+            self.deduplicate.restore_client(client_id, state.get("dedup"))
+            self.group.deduplicate.restore_client(client_id, state.get("group_dedup"))
+
+    def next_msg_seq(self, client_id):
+        seq = super().next_msg_seq(client_id)
+        if self.persistence is not None:
+            self.persistence.reserve_sequence(client_id, seq)
+        return seq
+
+    def run(self):
+        try:
+            super().run()
+        finally:
+            if self.persistence is not None:
+                self.persistence.close()
+
+    def stop(self):
+        super().stop()
+        if self.persistence is not None and self._control_thread is None:
+            self.persistence.close()
 
     def _send_done(self, client_id, quantity):
         logger.info(
@@ -61,15 +134,74 @@ class Q1Controller(Controller):
                 quantity,
             )
         )
+        if self.persistence is not None:
+            self.persistence.close_client(client_id)
         self.emitted_article_ids.pop(client_id, None)
         self._seen.pop(client_id, None)
         self._matched.pop(client_id, None)
+        self.deduplicate.clear_client(client_id)
+
+    def _is_client_closed(self, client_id):
+        if self.persistence is not None and self.persistence.is_closed(client_id):
+            return True
+        return self.group.is_closed(client_id)
+
+    def _on_data(self, body, ack, nack):
+        if self.persistence is None:
+            super()._on_data(body, ack, nack)
+            return
+
+        try:
+            if body[0] >= CTRL_EOF:
+                msg_type, client_id, message = control.deserialize(body)
+                if not self.persistence.is_closed(client_id):
+                    self.handle_control(msg_type, client_id, message, False)
+            else:
+                msg_type, client_id, origin_node, msg_seq, article = internal.deserialize(body)
+                if msg_type != InternalType.ARTICLE:
+                    raise ValueError(f"tipo interno inesperado: {msg_type}")
+
+                if self.persistence.is_closed(client_id):
+                    if self.persistence.queue_ack(client_id, ack):
+                        self.persistence.flush()
+                    return
+
+                if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
+                    self.persistence.mark_dirty(client_id)
+                    if self.persistence.queue_ack(client_id, ack):
+                        self.persistence.flush()
+                    return
+
+                self.handle_article(client_id, article)
+
+            if self.persistence.queue_ack(client_id, ack):
+                self.persistence.flush()
+        except Exception:
+            nack()
+
+    def _on_control(self, body, ack, nack):
+        if self.persistence is None:
+            super()._on_control(body, ack, nack)
+            return
+
+        try:
+            msg_type, client_id, message = control.deserialize(body)
+            self.handle_control(msg_type, client_id, message, True)
+            self.persistence.persist_dirty()
+            self.persistence.persist_client(client_id)
+            self.persistence.schedule_flush(self.in_mw)
+            ack()
+        except Exception:
+            nack()
 
     def handle_article(self, client_id, article):
         # El lock es porque esto lo llaman dos hilos (de datos y de control).
         with self._lock:
-            if self.group.is_closed(client_id):
+            if self._is_client_closed(client_id):
                 return
+
+            if self.persistence is not None:
+                self.persistence.mark_dirty(client_id)
 
             self._seen[client_id] += 1
 
@@ -123,6 +255,10 @@ class Q1Controller(Controller):
 
     def handle_control(self, msg_type, client_id, message, from_control):
         with self._lock:
+            if self._is_client_closed(client_id):
+                return
+            if self.persistence is not None:
+                self.persistence.mark_dirty(client_id)
             self.group.on_control(msg_type, client_id, message, from_control)
 
     @staticmethod

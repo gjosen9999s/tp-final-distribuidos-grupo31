@@ -21,37 +21,19 @@ from ..constants import (
     INT_WORDCOUNT_SUM,
     InternalType,
 )
-from ..external.serializer import (
+from ..binary import (
     Reader,
-    read_word_count,
+    deserialize_stringlist,
     serialize_bytes,
     serialize_list,
-    serialize_q4_payload,
-    serialize_uint8,
-    serialize_uint16,
-    serialize_uint32,
     serialize_string,
     serialize_stringlist,
-    deserialize_stringlist
+    serialize_uint16,
+    serialize_uint32,
+    serialize_uint8,
 )
-
-def serialize_internal_header(origin_node: int, msg_seq: int) -> bytes:
-    
-    if origin_node < 0 or origin_node > 0xFFFF:
-        raise ValueError("origin_node inválido")
-
-    if msg_seq < 0 or msg_seq > 0xFFFFFFFF:
-        raise ValueError("msg_seq inválido")
-
-    return serialize_uint16(origin_node) + serialize_uint32(msg_seq)
-
-def read_internal_header(reader: Reader) -> tuple[int, int]:
-
-    origin_node = reader.uint16()
-    msg_seq = reader.uint32()
-    
-    return origin_node, msg_seq
-
+from ..header import read_internal_header, serialize_internal_header
+from ..payloads import read_word_count, serialize_q4_payload
 
 def serialize_article(article, mask):
     out = bytearray(serialize_uint8(mask))

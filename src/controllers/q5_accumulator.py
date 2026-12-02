@@ -15,6 +15,7 @@ from common.protocol.constants import (
 from common.protocol.control import serializer as control
 from common.protocol.internal import serializer as internal
 from common.storage import StateStore
+from common.storage.persistence_flow import PersistenceFlow
 from controllers.base.controller import Controller
 
 logger = logging.getLogger("q5_accumulator")
@@ -42,28 +43,33 @@ class Q5Accumulator(Controller):
 
         # Cantidad de Q5Counter que producen para esta particion
         self.q5_counters_qty = max(1, int(os.getenv("COUNTER_COUNT", "1")))
-        self.persist_batch_size = max(1, int(os.getenv("PERSIST_BATCH_SIZE", "50")))
         self._states = {}
-        self._closed_clients = set()
-
-        self._pending_acks = []
-        self._dirty_deltas = {}
-        self._reserved_seqs = {}
-        self._seq_reserve_step = max(1, env.seq_reserve_step())
+        self._deltas = {}
 
         state_dir = os.getenv("STATE_DIR")
         self.store = state_store or (
             StateStore(
                 base_dir=state_dir,
                 node_name=f"{self.controller_type}_{self.node_id}",
-                compact_every_batches=env.state_compact_every_batches(),
+                compact_every_wal_writes=env.state_compact_every_wal_writes(),
             )
             if state_dir
             else None
         )
-
-        if self.store is not None:
-            self._restore_from_store()
+        self.persistence = (
+            PersistenceFlow(
+                self,
+                self.store,
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
+                reserve_step=env.seq_reserve_step(),
+            )
+            if self.store is not None
+            else None
+        )
+        if self.persistence is not None:
+            with self._msg_seq_lock:
+                for client_id, reserved in self.persistence.reserved_sequences().items():
+                    self._msg_seq[client_id] = reserved
 
         logger.info(
             "START node=%s counters=%s persistence=%s",
@@ -72,118 +78,8 @@ class Q5Accumulator(Controller):
             self.store is not None,
         )
 
-    def _restore_from_store(self):
-        # cargar primero el estado "global", este es el estado
-        # de metricas del nodo, no de los clientes atendidos.
-        snap_g, deltas_g, _ = self.store.load("global")
-        if snap_g is not None:
-            self._closed_clients = set(snap_g.get("closed_clients", ()))
-            self._reserved_seqs = dict(snap_g.get("reserved_seqs", {}))
-
-        for delta in deltas_g:
-            if "closed_client" in delta:
-                cid = delta["closed_client"]
-                self._closed_clients.add(cid)
-                self._reserved_seqs.pop(cid, None)
-            if "reserved_seq" in delta:
-                cid, reserved = delta["reserved_seq"]
-                if cid not in self._closed_clients and reserved > self._reserved_seqs.get(cid, 0):
-                    self._reserved_seqs[cid] = reserved
-
-        with self._msg_seq_lock:
-            for cid, reserved in self._reserved_seqs.items():
-                self._msg_seq[cid] = reserved
-
-        # cargar cada cliente vivo, ignoramos los clientes
-        # que ya habiamos marcado como "cerrados" porque llego toda
-        # su data a procesar.
-        for scope in self.store.list_scopes():
-            if scope == "global" or not scope.startswith("client_"):
-                continue
-            raw_id = scope.split("_", 1)[1]
-            if not raw_id.isdigit():
-                continue
-            client_id = int(raw_id)
-
-            if client_id in self._closed_clients:
-                self.store.clear(scope)
-                continue
-
-            snap, deltas, _ = self.store.load(scope)
-            state = _ClientState()
-            dedup_data = None
-            if snap is not None:
-                state.partial_words_sum = snap["partial_words_sum"]
-                state.partial_article_qty = snap["partial_article_qty"]
-                state.processed = snap["processed"]
-                state.total = snap["total"]
-                state.dones = set(snap["dones"])
-                state.seen_articles = set(snap["seen_articles"])
-                dedup_data = snap.get("dedup")
-
-            for delta in deltas:
-                state.partial_words_sum += delta.get("words_sum_delta", 0)
-                state.partial_article_qty += delta.get("article_qty_delta", 0)
-                state.processed += delta.get("processed_delta", 0)
-                state.total += delta.get("total_delta", 0)
-                state.dones.update(delta.get("dones_add", ()))
-                state.seen_articles.update(delta.get("seen_articles_add", ()))
-                if "dedup" in delta:
-                    dedup_data = delta["dedup"]
-
-            if dedup_data:
-                with self.deduplicate.lock:
-                    for origin, (highest, seen) in dedup_data.items():
-                        self.deduplicate.states[(client_id, origin)] = {
-                            "highest": highest,
-                            "seen": set(seen),
-                        }
-
-            self._states[client_id] = state
-
-    def run(self):
-        try:
-            super().run()
-        finally:
-            if self.store is not None:
-                self.store.close()
-
-    def stop(self):
-        super().stop()
-        if self.store is not None and self._control_thread is None:
-            self.store.close()
-
-    def is_closed(self, client_id):
-        with self._lock:
-            return client_id in self._closed_clients
-
-    def _state(self, client_id):
-        state = self._states.get(client_id)
-        if state is None:
-            state = _ClientState()
-            self._states[client_id] = state
-        return state
-
-    def next_msg_seq(self, client_id: int) -> int:
-        seq = super().next_msg_seq(client_id)
-        if self.store is not None and seq > self._reserved_seqs.get(client_id, 0):
-            step = self._seq_reserve_step
-            new_reserved = ((seq // step) + 1) * step
-            cid = self.store.append_wal("global", {"reserved_seq": (client_id, new_reserved)})
-            self._reserved_seqs[client_id] = new_reserved
-            if self.store.should_compact("global"):
-                self.store.save_snapshot(
-                    "global",
-                    {
-                        "closed_clients": set(self._closed_clients),
-                        "reserved_seqs": dict(self._reserved_seqs),
-                    },
-                    checkpoint_id=cid,
-                )
-        return seq
-
-    def _dirty_delta(self, client_id):
-        delta = self._dirty_deltas.get(client_id)
+    def _delta(self, client_id):
+        delta = self._deltas.get(client_id)
         if delta is None:
             delta = {
                 "words_sum_delta": 0,
@@ -193,52 +89,91 @@ class Q5Accumulator(Controller):
                 "dones_add": [],
                 "seen_articles_add": [],
             }
-            self._dirty_deltas[client_id] = delta
+            self._deltas[client_id] = delta
         return delta
 
-    def _export_dedup(self, client_id):
-        with self.deduplicate.lock:
+    def snapshot_client(self, client_id):
+        with self._lock:
+            state = self._state(client_id)
             return {
-                origin: (st["highest"], set(st["seen"]))
-                for (cid, origin), st in self.deduplicate.states.items()
-                if cid == client_id
+                "partial_words_sum": state.partial_words_sum,
+                "partial_article_qty": state.partial_article_qty,
+                "processed": state.processed,
+                "total": state.total,
+                "dones": set(state.dones),
+                "seen_articles": set(state.seen_articles),
+                "warned": state.warned,
+                "dedup": self.deduplicate.snapshot_client(client_id),
             }
 
-    def _persist_dirty_locked(self):
-        if self.store is None or not self._dirty_deltas:
-            self._dirty_deltas.clear()
+    def restore_client(self, client_id, state):
+        if not state:
             return
 
-        for client_id, delta in list(self._dirty_deltas.items()):
-            if client_id in self._closed_clients or client_id not in self._states:
-                continue
-            scope = f"client_{client_id}"
-            state = self._states[client_id]
-            delta["dedup"] = self._export_dedup(client_id)
-            cid = self.store.append_wal(scope, delta)
-            if self.store.should_compact(scope):
-                self.store.save_snapshot(
-                    scope,
-                    {
-                        "partial_words_sum": state.partial_words_sum,
-                        "partial_article_qty": state.partial_article_qty,
-                        "processed": state.processed,
-                        "total": state.total,
-                        "dones": set(state.dones),
-                        "seen_articles": set(state.seen_articles),
-                        "dedup": delta["dedup"],
-                    },
-                    checkpoint_id=cid,
-                )
-        self._dirty_deltas.clear()
-
-    def _flush_batch(self):
         with self._lock:
-            self._persist_dirty_locked()
-            acks = list(self._pending_acks)
-            self._pending_acks.clear()
-        for ack_fn in acks:
-            ack_fn()
+            current = self._state(client_id)
+            current.partial_words_sum = state["partial_words_sum"]
+            current.partial_article_qty = state["partial_article_qty"]
+            current.processed = state["processed"]
+            current.total = state["total"]
+            current.dones = set(state["dones"])
+            current.seen_articles = set(state["seen_articles"])
+            current.warned = state["warned"]
+            self._deltas[client_id] = self._delta(client_id)
+            self.deduplicate.restore_client(client_id, state.get("dedup"))
+
+    def pop_delta(self, client_id):
+        with self._lock:
+            delta = self._deltas.pop(client_id, None)
+            if delta is None:
+                delta = {}
+            delta["dedup"] = self.deduplicate.snapshot_client(client_id)
+            return delta
+
+    def apply_delta(self, client_id, delta):
+        with self._lock:
+            state = self._state(client_id)
+            state.partial_words_sum += delta.get("words_sum_delta", 0)
+            state.partial_article_qty += delta.get("article_qty_delta", 0)
+            state.processed += delta.get("processed_delta", 0)
+            state.total += delta.get("total_delta", 0)
+            state.dones.update(delta.get("dones_add", ()))
+            state.seen_articles.update(delta.get("seen_articles_add", ()))
+            state.warned = state.warned or delta.get("warned", False)
+            self.deduplicate.restore_client(client_id, delta.get("dedup"))
+
+    def next_msg_seq(self, client_id):
+        seq = super().next_msg_seq(client_id)
+        if self.persistence is not None:
+            self.persistence.reserve_sequence(client_id, seq)
+        return seq
+
+    def run(self):
+        try:
+            super().run()
+        finally:
+            if self.persistence is not None:
+                self.persistence.close()
+
+    def stop(self):
+        super().stop()
+        if self.persistence is not None and self._control_thread is None:
+            self.persistence.close()
+
+    def _state(self, client_id):
+        state = self._states.get(client_id)
+        if state is None:
+            state = _ClientState()
+            self._states[client_id] = state
+        return state
+
+    def is_closed(self, client_id):
+        if self.persistence is not None and self.persistence.is_closed(client_id):
+            return True
+        return False
+
+    def _is_client_closed(self, client_id):
+        return self.is_closed(client_id)
 
     def _on_data(self, body, ack, nack):
         try:
@@ -249,16 +184,21 @@ class Q5Accumulator(Controller):
                 msg_type, client_id, origin_node, msg_seq, message = internal.deserialize(body)
                 if msg_type != InternalType.WORDCOUNT_SUM:
                     raise ValueError(f"Mensaje desconocido: {msg_type}")
-                if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
-                    if self.store is None:
-                        ack()
-                    else:
-                        with self._lock:
-                            self._pending_acks.append(ack)
-                            should_flush = len(self._pending_acks) >= self.persist_batch_size
-                        if should_flush:
-                            self._flush_batch()
-                    return
+
+                if self.persistence is not None:
+                    if self.persistence.is_closed(client_id):
+                        if self.persistence.queue_ack(client_id, ack):
+                            self.persistence.flush()
+                        return
+
+                    if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
+                        self.persistence.mark_dirty(client_id)
+                        if self.persistence.queue_ack(client_id, ack):
+                            self.persistence.flush()
+                        return
+
+                    self.persistence.mark_dirty(client_id)
+
                 self.handle_article(
                     client_id,
                     {
@@ -269,20 +209,28 @@ class Q5Accumulator(Controller):
                     },
                 )
 
-            if self.store is None:
+            if self.persistence is None:
                 ack()
-                return
-
-            with self._lock:
-                self._pending_acks.append(ack)
-                should_flush = (
-                    client_id in self._closed_clients
-                    or len(self._pending_acks) >= self.persist_batch_size
-                )
-            if should_flush:
-                self._flush_batch()
+            elif self.persistence.queue_ack(client_id, ack):
+                self.persistence.flush()
         except Exception:
             logger.exception("Error procesando mensaje en q5_accumulator")
+            nack()
+
+    def _on_control(self, body, ack, nack):
+        if self.persistence is None:
+            super()._on_control(body, ack, nack)
+            return
+
+        try:
+            msg_type, client_id, message = control.deserialize(body)
+            if not self.is_closed(client_id):
+                self.handle_control(msg_type, client_id, message, True)
+            self.persistence.persist_dirty()
+            self.persistence.persist_client(client_id)
+            self.persistence.schedule_flush(self.in_mw)
+            ack()
+        except Exception:
             nack()
 
     def handle_article(self, client_id, article):
@@ -305,11 +253,11 @@ class Q5Accumulator(Controller):
 
     def _handle_sum(self, client_id, origin_node, msg_seq, article_id, word_count):
         with self._lock:
-            if client_id in self._closed_clients:
+            if self.is_closed(client_id):
                 return
 
             state = self._state(client_id)
-            delta = self._dirty_delta(client_id) if self.store is not None else None
+            delta = self._delta(client_id) if self.persistence is not None else None
 
             if article_id not in state.seen_articles:
                 state.seen_articles.add(article_id)
@@ -341,7 +289,7 @@ class Q5Accumulator(Controller):
 
     def _handle_done(self, client_id, node_id, quantity):
         with self._lock:
-            if client_id in self._closed_clients:
+            if self.is_closed(client_id):
                 return
 
             state = self._state(client_id)
@@ -351,8 +299,8 @@ class Q5Accumulator(Controller):
 
             state.dones.add(key)
             state.total += quantity
-            if self.store is not None:
-                delta = self._dirty_delta(client_id)
+            if self.persistence is not None:
+                delta = self._delta(client_id)
                 delta["dones_add"].append(key)
                 delta["total_delta"] += quantity
             logger.info(
@@ -369,7 +317,7 @@ class Q5Accumulator(Controller):
             self._emit_if_ready(client_id, state)
 
     def _emit_if_ready(self, client_id, state):
-        if client_id in self._closed_clients:
+        if self.is_closed(client_id):
             return
 
         if len(state.dones) < self.q5_counters_qty:
@@ -429,23 +377,8 @@ class Q5Accumulator(Controller):
         self._cleanup_client(client_id)
 
     def _cleanup_client(self, client_id):
-        self._dirty_deltas.pop(client_id, None)
-        self._closed_clients.add(client_id)
-        self._reserved_seqs.pop(client_id, None)
+        if self.persistence is not None:
+            self.persistence.close_client(client_id)
+        self._deltas.pop(client_id, None)
         self._states.pop(client_id, None)
         self.deduplicate.clear_client(client_id)
-
-        if self.store is not None:
-            # registrar cierre en "global" antes de borrar "client_<id>"
-            cid = self.store.append_wal("global", {"closed_client": client_id})
-            if self.store.should_compact("global"):
-                self.store.save_snapshot(
-                    "global",
-                    {
-                        "closed_clients": set(self._closed_clients),
-                        "reserved_seqs": dict(self._reserved_seqs),
-                    },
-                    checkpoint_id=cid,
-                )
-            # borrar carpeta del cliente en disco
-            self.store.clear(f"client_{client_id}")

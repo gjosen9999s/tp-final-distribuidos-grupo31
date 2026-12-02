@@ -20,111 +20,38 @@ from ..constants import (
     UINT32_SIZE,
 )
 from ...model.article import Article
-
-
-def serialize_uint8(value):
-    return int(value).to_bytes(UINT8_SIZE, "big")
-
-
-def deserialize_uint8(data):
-    return int.from_bytes(data, "big")
-
-
-def serialize_uint16(value):
-    return int(value).to_bytes(UINT16_SIZE, "big")
-
-
-def deserialize_uint16(data):
-    return int.from_bytes(data, "big")
-
-
-def serialize_uint32(value):
-    return int(value).to_bytes(UINT32_SIZE, "big")
-
-
-def deserialize_uint32(data):
-    return int.from_bytes(data, "big")
-
-
-def serialize_bool(value):
-    return (1 if value else 0).to_bytes(BOOL_SIZE, "big")
-
-
-def deserialize_bool(data):
-    return int.from_bytes(data, "big") != 0
-
-
-def serialize_string(value):
-    data = value.encode("utf-8")
-    return serialize_uint32(len(data)) + data
-
-def serialize_stringlist(value):
-
-    data = b""
-
-    for i in range(len(value)):
-        data += value[i].encode("utf-8")
-        data += b"|" if i < len(value) - 1 else b""
-
-    return serialize_uint32(len(data)) + data
-
-def deserialize_stringlist(data):
-    
-    if not data:
-        return []
-    
-    return data.decode("utf-8").split("|")
-
-def deserialize_string(data):
-    return data.decode("utf-8")
-
-
-def serialize_bytes(value):
-    return serialize_uint32(len(value)) + value
-
-
-def deserialize_bytes(data):
-    return bytes(data)
-
-
-class Reader:
-    """Lee secuencialmente un buffer ya recibido (offset interno)."""
-
-    def __init__(self, data):
-        self._data = data
-        self.pos = 0
-
-    def read(self, size):
-        chunk = self._data[self.pos:self.pos + size]
-        if len(chunk) != size:
-            raise ValueError("Reader: buffer insuficiente")
-        self.pos += size
-        return chunk
-
-    def uint8(self):
-        return deserialize_uint8(self.read(UINT8_SIZE))
-
-    def uint16(self):
-        return deserialize_uint16(self.read(UINT16_SIZE))
-
-    def uint32(self):
-        return deserialize_uint32(self.read(UINT32_SIZE))
-
-    def bool(self):
-        return deserialize_bool(self.read(BOOL_SIZE))
-
-    def string(self):
-        return deserialize_string(self.read(self.uint32()))
-
-    def bytes(self):
-        return deserialize_bytes(self.read(self.uint32()))
-
-    def list(self, read_item):
-        return [read_item(self) for _ in range(self.uint32())]
-
-
-def serialize_list(items, serialize_item):
-    return serialize_uint32(len(items)) + b"".join(serialize_item(i) for i in items)
+from ..binary import (
+    Reader,
+    deserialize_bool,
+    deserialize_bytes,
+    deserialize_string,
+    deserialize_stringlist,
+    deserialize_uint16,
+    deserialize_uint32,
+    deserialize_uint8,
+    serialize_bool,
+    serialize_bytes,
+    serialize_list,
+    serialize_string,
+    serialize_stringlist,
+    serialize_uint16,
+    serialize_uint32,
+    serialize_uint8,
+)
+from ..payloads import (
+    deserialize_q1_payload,
+    deserialize_q2_payload,
+    deserialize_q3_payload,
+    deserialize_q4_payload,
+    deserialize_q5_payload,
+    read_word_count,
+    serialize_q1_payload,
+    serialize_q2_payload,
+    serialize_q3_payload,
+    serialize_q4_payload,
+    serialize_q5_payload,
+    serialize_word_count,
+)
 
 
 def serialize_article(article):
@@ -239,61 +166,3 @@ def deserialize_message(payload):
         return ExternalType.ERROR, deserialize_error(reader)
     
     raise ValueError(f"tipo externo desconocido: {msg_type}")
-
-
-def serialize_q1_payload(url, date_modified):
-    return serialize_string(url) + serialize_uint32(date_modified)
-
-
-def deserialize_q1_payload(payload):
-    reader = Reader(payload)
-    return {"url": reader.string(), "dateModified": reader.uint32()}
-
-
-def serialize_q2_payload(name, url, image_url, image):
-    return (
-        serialize_string(name)
-        + serialize_string(url)
-        + serialize_string(image_url)
-        + serialize_bytes(image)
-    )
-
-
-def deserialize_q2_payload(payload):
-    reader = Reader(payload)
-    return {
-        "name": reader.string(),
-        "url": reader.string(),
-        "imageUrl": reader.string(),
-        "image": reader.bytes(),
-    }
-def serialize_q5_payload(url, word_count):
-    return serialize_string(url) + serialize_uint32(word_count)
-
-
-def deserialize_q5_payload(payload):
-    reader = Reader(payload)
-    return {"url": reader.string(), "wordCount": reader.uint32()}
-def serialize_q3_payload(words):
-    return serialize_list(words, serialize_string)
-
-
-def deserialize_q3_payload(payload):
-    return Reader(payload).list(lambda reader: reader.string())
-
-
-def serialize_word_count(pair):
-    word, count = pair
-    return serialize_string(word) + serialize_uint32(count)
-
-
-def read_word_count(reader):
-    return reader.string(), reader.uint32()
-
-
-def serialize_q4_payload(pairs):
-    return serialize_list(pairs, serialize_word_count)
-
-
-def deserialize_q4_payload(payload):
-    return Reader(payload).list(read_word_count)
