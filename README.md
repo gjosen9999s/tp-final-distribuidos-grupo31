@@ -120,3 +120,7 @@ El comparador calcula el SHA-256 de los archivos del disco y compara por
 - cuáles tienen hash distinto
 - cuáles sobran en disco
 - cuáles no tienen hash en el control
+
+## Chaos Monkey
+Para ejecutar el script:
+`python3 tools/chaos_monkey.py --interval <tiempo_en_segundos>`
