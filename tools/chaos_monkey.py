@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import datetime
 
-DEFAULT_PROTECTED = ["*rabbitmq*", "article_handler", "client*", "log_controller", "tokenizer*"]
+DEFAULT_PROTECTED = ["*rabbitmq*", "article_handler", "client*", "log_controller"]
 
 STOP = threading.Event()
 
