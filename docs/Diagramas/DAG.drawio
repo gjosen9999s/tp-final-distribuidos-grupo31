@@ -1,0 +1,122 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram name="DAG" id="dag-tp-wikipedia">
+    <mxGraphModel dx="1029" dy="573" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="960" pageHeight="826" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;fontStyle=1;" value="DAG de procesamiento — Wikipedia Article Analysis" vertex="1">
+          <mxGeometry height="26" width="600" x="21.19" as="geometry"/>
+        </mxCell>
+        <mxCell id="GW" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=10;fontStyle=1;fillColor=#b1ddf0;strokeColor=#10739e;" value="ArticleHandler" vertex="1">
+          <mxGeometry height="82" width="87" x="13.0" y="372" as="geometry"/>
+        </mxCell>
+        <mxCell id="F1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q1 Controller&lt;/b&gt;&lt;div&gt;EN &amp;amp; ≤2020&lt;/div&gt;" vertex="1">
+          <mxGeometry height="90" width="87" x="217.36" y="51" as="geometry"/>
+        </mxCell>
+        <mxCell id="R1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#d5e8d4;strokeColor=#82b366;" value="Resultado Q1" vertex="1">
+          <mxGeometry height="82" width="87" x="837.46" y="59" as="geometry"/>
+        </mxCell>
+        <mxCell id="F2" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q2_Filter&amp;nbsp;&lt;/b&gt;&lt;div&gt;≤2020 &amp;amp; contiene Biographie/Biography&lt;/div&gt;" vertex="1">
+          <mxGeometry height="90" width="87" x="217.36" y="230" as="geometry"/>
+        </mxCell>
+        <mxCell id="R2" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#d5e8d4;strokeColor=#82b366;" value="Resultado Q2" vertex="1">
+          <mxGeometry height="82" width="87" x="837.46" y="230" as="geometry"/>
+        </mxCell>
+        <mxCell id="WIKI" parent="1" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;fontSize=9;fillColor=#e1d5e7;strokeColor=#9673a6;" value="Wikimedia Commons" vertex="1">
+          <mxGeometry height="76" width="120" x="525.46" y="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="TOK" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Tokenizer&lt;/b&gt;" vertex="1">
+          <mxGeometry height="90" width="87" x="217.36" y="366" as="geometry"/>
+        </mxCell>
+        <mxCell id="HASH" parent="1" style="rhombus;whiteSpace=wrap;html=1;fontSize=8;" value="&lt;b&gt;hash(word) % M&lt;/b&gt;" vertex="1">
+          <mxGeometry height="64" width="87" x="322.66" y="379" as="geometry"/>
+        </mxCell>
+        <mxCell id="RED" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q3 Reduce&lt;/b&gt;&amp;nbsp;&lt;div&gt;flags EN/FR&lt;/div&gt;" vertex="1">
+          <mxGeometry height="90" width="87" x="502.06" y="366" as="geometry"/>
+        </mxCell>
+        <mxCell id="INT" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q3 Join&lt;/b&gt;&lt;div&gt;&amp;nbsp;EN ∩ FR&lt;/div&gt;" vertex="1">
+          <mxGeometry height="90" width="87" x="658.06" y="364" as="geometry"/>
+        </mxCell>
+        <mxCell id="R3" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#d5e8d4;strokeColor=#82b366;" value="Resultado Q3" vertex="1">
+          <mxGeometry height="82" width="87" x="837.46" y="364" as="geometry"/>
+        </mxCell>
+        <mxCell id="CNT" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q4 Counter&lt;/b&gt;&lt;br/&gt;conteo por articleId" vertex="1">
+          <mxGeometry height="92" width="93.25" x="411.38" y="480" as="geometry"/>
+        </mxCell>
+        <mxCell id="TOP" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q4 Join&amp;nbsp;&lt;/b&gt;&lt;div&gt;merge top 20&lt;/div&gt;" vertex="1">
+          <mxGeometry height="92" width="87" x="630.76" y="480" as="geometry"/>
+        </mxCell>
+        <mxCell id="R4" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#d5e8d4;strokeColor=#82b366;" value="Resultado Q4" vertex="1">
+          <mxGeometry height="82" width="87" x="845.26" y="480" as="geometry"/>
+        </mxCell>
+        <mxCell id="WC" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q5 Counter&lt;/b&gt;&lt;br/&gt;wordCount único" vertex="1">
+          <mxGeometry height="92" width="93.25" x="214.93" y="572" as="geometry"/>
+        </mxCell>
+        <mxCell id="ACC" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q5 Accumulator_i&lt;/b&gt;&lt;br/&gt;Q5_Sum_i · sum/count parcial" vertex="1">
+          <mxGeometry height="92" width="80" x="361.66" y="708" as="geometry"/>
+        </mxCell>
+        <mxCell id="AF" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#b1ddf0;strokeColor=#10739e;" value="&lt;b&gt;Q5 Average+Filter&lt;/b&gt;&amp;nbsp;" vertex="1">
+          <mxGeometry height="90" width="87" x="509.86" y="610" as="geometry"/>
+        </mxCell>
+        <mxCell id="R5" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=8;fillColor=#d5e8d4;strokeColor=#82b366;" value="Resultado Q5" vertex="1">
+          <mxGeometry height="82" width="87" x="845.26" y="614" as="geometry"/>
+        </mxCell>
+        <mxCell id="e0" edge="1" parent="1" source="F2" style="startArrow=classic;endArrow=classic;html=1;rounded=0;fontSize=8;" target="WIKI" value="GET imagen (bytes)">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="GW" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="F1" value="&amp;lt;clientID, articleId&amp;gt;&#10;docID, in_language, date_modified, url&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="GW" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="F2" value="&amp;lt;clientID, articleId, docID&amp;gt;&#10;date_modified, sections, name, url, image&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="GW" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="TOK" value="&amp;lt;clientID, articleId, docID&amp;gt;&#10;abstract, in_language&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="GW" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="WC" value="&amp;lt;clientID, articleId, docID&amp;gt;&#10;url, date_modified, abstract&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="F1" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="R1" value="&amp;lt;resultType, clientID, articleId&amp;gt;&#10;docID, url, date_modified&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="F2" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="R2" value="&amp;lt;resultType, clientID, articleId&amp;gt;&#10;docID, name, url, image_bytes&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="TOK" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="HASH" value="">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="HASH" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="RED" value="&amp;lt;clientID, articleId&amp;gt;&#10;wordlist, in_language&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="HASH" style="endArrow=classic;html=1;rounded=0;fontSize=8;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" target="CNT" value="&amp;lt;clientID, articleId, docID&amp;gt;&#10;wordlist&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e11" edge="1" parent="1" source="RED" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="INT" value="&amp;lt;clientID, [words]&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e12" edge="1" parent="1" source="INT" style="endArrow=classic;html=1;rounded=0;fontSize=7;" target="R3" value="&amp;lt;resultType, clientID, articleId, [words]&amp;gt;">
+          <mxGeometry relative="1" as="geometry" x="0" y="-22"/>
+        </mxCell>
+        <mxCell id="e13" edge="1" parent="1" source="CNT" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="TOP" value="&amp;lt;clientID, partial:[word, count]&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e14" edge="1" parent="1" source="TOP" style="endArrow=classic;html=1;rounded=0;fontSize=7;" target="R4" value="&amp;lt;resultType, clientID, articleId, top20&amp;gt;">
+          <mxGeometry relative="1" as="geometry" x="0" y="-22"/>
+        </mxCell>
+        <mxCell id="e15" edge="1" parent="1" source="WC" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="ACC" value="≤2020: &amp;lt;clientID, articleId, wordCount&amp;gt;&#10;docId % N → Q5_Sum_i">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e16" edge="1" parent="1" source="WC" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="AF" value="≥2021: &amp;lt;clientID, articleId&amp;gt;&#10;docID, url, wordCount&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e17" edge="1" parent="1" source="ACC" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="AF" value="&amp;lt;clientId, sum, count&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e18" edge="1" parent="1" source="AF" style="endArrow=classic;html=1;rounded=0;fontSize=8;" target="R5" value="&amp;lt;resultType, clientID, articleId&amp;gt;&#10;url, wordCount&amp;gt;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
