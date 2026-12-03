@@ -34,6 +34,7 @@ class _ClientState:
     dones: set = field(default_factory=set)
     seen_articles: set = field(default_factory=set)
     closed: bool = False
+    eof_received: bool = False
 
 
 class Q3Reduce(Controller):
@@ -97,6 +98,7 @@ class Q3Reduce(Controller):
                 "fr_add": [],
                 "processed_add": 0,
                 "total_add": 0,
+                "total_set": None,
                 "dones_add": [],
                 "seen_add": [],
             }
@@ -114,6 +116,7 @@ class Q3Reduce(Controller):
                 "dones": set(state.dones),
                 "seen_articles": set(state.seen_articles),
                 "closed": state.closed,
+                "eof_received": state.eof_received,
                 "dedup": self.deduplicate.snapshot_client(client_id),
             }
 
@@ -130,6 +133,7 @@ class Q3Reduce(Controller):
             current.dones = set(state["dones"])
             current.seen_articles = set(state["seen_articles"])
             current.closed = state["closed"]
+            current.eof_received = state.get("eof_received", False)
             self._deltas[client_id] = self._delta(client_id)
             self.deduplicate.restore_client(client_id, state.get("dedup"))
 
@@ -147,14 +151,33 @@ class Q3Reduce(Controller):
             state.en_words.update(delta.get("en_add", ()))
             state.fr_words.update(delta.get("fr_add", ()))
             state.processed += delta.get("processed_add", 0)
-            state.total += delta.get("total_add", 0)
+            if delta.get("total_set") is not None:
+                state.total = delta["total_set"]
+                state.eof_received = True
+            else:
+                state.total += delta.get("total_add", 0)
             state.dones.update(delta.get("dones_add", ()))
             state.seen_articles.update(delta.get("seen_add", ()))
             state.closed = state.closed or delta.get("closed", False)
             self.deduplicate.apply_delta_client(client_id, delta.get("dedup"))
 
     def handle_control(self, msg_type, client_id, message, from_control):
-        self._handle_done(msg_type, client_id, message)
+        if self.persistence is not None:
+            self.persistence.mark_dirty(client_id)
+        if msg_type == ControlType.EOF:
+            self._handle_eof(client_id, message)
+        else:
+            self._handle_done(msg_type, client_id, message)
+
+    def _handle_eof(self, client_id, message):
+        with self._lock:
+            state = self._state(client_id)
+            if state.closed:
+                return
+            state.total = message["total"]
+            state.eof_received = True
+            self._delta(client_id)["total_set"] = state.total
+            self._emit_if_ready(client_id, state)
 
     def _handle_data_message(self, msg_type, client_id, origin_node, msg_seq, message):
         # Por esta cola llegan WORD_Q3; los DONE vienen por control.
@@ -263,16 +286,15 @@ class Q3Reduce(Controller):
                     state.fr_words.update(wordlist)
                     delta["fr_add"].extend(wordlist)
 
-            # Se cuentan todas las palabras recibidas indpte del idioma porque se reciben sin filtrar
-            state.processed += len(wordlist)
-            delta["processed_add"] += len(wordlist)
+                state.processed += len(wordlist)
+                delta["processed_add"] += len(wordlist)
 
-            if state.processed % PROGRESS_EVERY == 0:
+            if len(state.seen_articles) % PROGRESS_EVERY == 0:
                 logger.info(
-                    "PROGRESS client=%s node=%s processed=%s total=%s dones=%s/%s",
+                    "PROGRESS client=%s node=%s articles=%s total_articles=%s dones=%s/%s",
                     client_id,
                     self.node_id,
-                    state.processed,
+                    len(state.seen_articles),
                     state.total,
                     len(state.dones),
                     self.tokenizers,
@@ -293,27 +315,24 @@ class Q3Reduce(Controller):
             if state.closed:
                 return
 
-            # DONE tiene la cant de palabras que mando Tokenizer a esta particion
-            # Deduplico por nodo para no sumar doble
+            # DONE solo marca que termino ese tokenizer; el total de articulos
+            # llega por el EOF de la etapa.
             key = (message["controllerType"], message["nodeId"])
             if key in state.dones:
                 return
 
             state.dones.add(key)
-            state.total += message["quantity"]
             delta = self._delta(client_id)
             delta["dones_add"].append(key)
-            delta["total_add"] += message["quantity"]
             logger.info(
-                "DONE client=%s node=%s from=%s qty=%s dones=%s/%s total=%s processed=%s",
+                "DONE client=%s node=%s from=%s dones=%s/%s total_articles=%s articles=%s",
                 client_id,
                 self.node_id,
                 message["nodeId"],
-                message["quantity"],
                 len(state.dones),
                 self.tokenizers,
                 state.total,
-                state.processed,
+                len(state.seen_articles),
             )
             self._emit_if_ready(client_id, state)
 
@@ -323,19 +342,22 @@ class Q3Reduce(Controller):
         if state.closed:
             return
         
+        if not state.eof_received:
+            return
+
         if len(state.dones) < self.tokenizers:
             return
         
-        if state.processed < state.total:
+        articles = len(state.seen_articles)
+        if articles < state.total:
             return
 
-        if state.processed > state.total:
+        if articles > state.total:
             logger.warning(
-                "Cliente ID=%s (nodo %s): processed=%s > total=%s (reentrega tras crash); "
-                "se cierra igual porque seen_articles deduplica",
+                "Cliente ID=%s (nodo %s): articles=%s > total_articles=%s",
                 client_id,
                 self.node_id,
-                state.processed,
+                articles,
                 state.total,
             )
 
@@ -343,11 +365,11 @@ class Q3Reduce(Controller):
 
         words = sorted(state.en_words & state.fr_words)
         logger.info(
-            "EMIT client=%s node=%s words=%s processed=%s total=%s dones=%s",
+            "EMIT client=%s node=%s words=%s articles=%s total_articles=%s dones=%s",
             client_id,
             self.node_id,
             len(words),
-            state.processed,
+            articles,
             state.total,
             len(state.dones),
         )
