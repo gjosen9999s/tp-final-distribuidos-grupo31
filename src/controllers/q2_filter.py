@@ -76,6 +76,8 @@ class Q2Filter(Controller):
             with self._msg_seq_lock:
                 for client_id, reserved in self.persistence.reserved_sequences().items():
                     self._msg_seq[client_id] = reserved
+            if self.out_mw is not None and hasattr(self.out_mw, "enable_transactions"):
+                self.out_mw.enable_transactions()
 
         logger.info(
             f"[Q2Filter] Iniciado nodo {self.node_id}/{self.controller_count} "
@@ -158,6 +160,14 @@ class Q2Filter(Controller):
         if self.persistence is not None and self._control_thread is None:
             self.persistence.close()
 
+    def _flush_outbound_locked(self):
+        if self.out_mw is not None and hasattr(self.out_mw, "commit"):
+            self.out_mw.commit()
+
+    def flush_outbound(self):
+        with self._lock:
+            self._flush_outbound_locked()
+
     def _is_client_closed(self, client_id):
         if self.persistence is not None and self.persistence.is_closed(client_id):
             return True
@@ -227,6 +237,7 @@ class Q2Filter(Controller):
                 quantity,
             )
         )
+        self._flush_outbound_locked()
         if self.persistence is not None:
             self.persistence.close_client(client_id)
         self.emitted_article_ids.pop(client_id, None)

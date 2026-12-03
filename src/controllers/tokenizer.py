@@ -84,6 +84,9 @@ class Tokenizer(Controller):
             with self._msg_seq_lock:
                 for client_id, reserved in self.persistence.reserved_sequences().items():
                     self._msg_seq[client_id] = reserved
+            for queue in self.q3_queues + self.q4_queues:
+                if hasattr(queue, "enable_transactions"):
+                    queue.enable_transactions()
 
         logger.info(
             "START node=%s/%s partitions=%s q4=%s persistence=%s",
@@ -139,6 +142,15 @@ class Tokenizer(Controller):
         self._articles.pop(client_id, None)
         self.deduplicate.clear_client(client_id)
         self.group.deduplicate.clear_client(client_id)
+
+    def _flush_outbound_locked(self):
+        for queue in self.q3_queues + self.q4_queues:
+            if hasattr(queue, "commit"):
+                queue.commit()
+
+    def flush_outbound(self):
+        with self._lock:
+            self._flush_outbound_locked()
 
     def _is_client_closed(self, client_id):
         if self.persistence is not None and self.persistence.is_closed(client_id):
@@ -327,6 +339,7 @@ class Tokenizer(Controller):
                 )
             )
 
+        self._flush_outbound_locked()
         if self.persistence is not None:
             self.persistence.close_client(client_id)
         self._clear_client_state(client_id)

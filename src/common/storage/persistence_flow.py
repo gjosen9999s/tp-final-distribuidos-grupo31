@@ -28,6 +28,7 @@ class PersistenceFlow:
             callable(getattr(owner, "pop_delta", None))
             and callable(getattr(owner, "apply_delta", None))
         )
+        self._flush_outbound = getattr(owner, "flush_outbound", None)
         self._restore()
 
     def is_closed(self, client_id):
@@ -46,8 +47,13 @@ class PersistenceFlow:
                 or len(self._pending_acks) >= self.ack_batch_size
             )
 
+    def _flush_outbound_if_needed(self):
+        if callable(self._flush_outbound):
+            self._flush_outbound()
+
     def flush(self):
         with self._persist_lock:
+            self._flush_outbound_if_needed()
             self._persist_dirty()
             with self._lock:
                 acks = list(self._pending_acks)
@@ -70,10 +76,12 @@ class PersistenceFlow:
 
     def persist_client(self, client_id):
         with self._persist_lock:
+            self._flush_outbound_if_needed()
             self._persist_client(client_id)
 
     def persist_dirty(self):
         with self._persist_lock:
+            self._flush_outbound_if_needed()
             self._persist_dirty()
 
     def close_client(self, client_id):

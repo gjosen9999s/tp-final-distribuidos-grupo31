@@ -68,6 +68,8 @@ class Q1Controller(Controller):
             with self._msg_seq_lock:
                 for client_id, reserved in self.persistence.reserved_sequences().items():
                     self._msg_seq[client_id] = reserved
+            if self.out_mw is not None and hasattr(self.out_mw, "enable_transactions"):
+                self.out_mw.enable_transactions()
 
         logger.info(
             "START node=%s/%s persistence=%s",
@@ -148,6 +150,14 @@ class Q1Controller(Controller):
         if self.persistence is not None and self._control_thread is None:
             self.persistence.close()
 
+    def _flush_outbound_locked(self):
+        if self.out_mw is not None and hasattr(self.out_mw, "commit"):
+            self.out_mw.commit()
+
+    def flush_outbound(self):
+        with self._lock:
+            self._flush_outbound_locked()
+
     def _send_done(self, client_id, quantity):
         logger.info(
             "DONE client=%s node=%s emitted=%s",
@@ -166,6 +176,7 @@ class Q1Controller(Controller):
                 quantity,
             )
         )
+        self._flush_outbound_locked()
         if self.persistence is not None:
             self.persistence.close_client(client_id)
         self.emitted_article_ids.pop(client_id, None)

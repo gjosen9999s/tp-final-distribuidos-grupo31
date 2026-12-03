@@ -57,6 +57,8 @@ class MessageMiddlewareQueueRabbitMQ(MessageMiddlewareQueue):
         channel = None 
 
         self._is_consuming = False
+        self._tx_enabled = False
+        self._tx_dirty = False
 
         try:
             #conexion al host
@@ -152,7 +154,27 @@ class MessageMiddlewareQueueRabbitMQ(MessageMiddlewareQueue):
                 body=message,
                 properties=pika.BasicProperties(delivery_mode=pika.DeliveryMode.Persistent)
                 )
+            if self._tx_enabled:
+                self._tx_dirty = True
 
+        except pika.exceptions.AMQPError as e:
+            _handle_pika_error(e)
+
+    def enable_transactions(self):
+        if self._tx_enabled:
+            return
+        try:
+            self.channel.tx_select()
+            self._tx_enabled = True
+        except pika.exceptions.AMQPError as e:
+            _handle_pika_error(e)
+
+    def commit(self):
+        if not self._tx_enabled or not self._tx_dirty:
+            return
+        try:
+            self.channel.tx_commit()
+            self._tx_dirty = False
         except pika.exceptions.AMQPError as e:
             _handle_pika_error(e)
        
