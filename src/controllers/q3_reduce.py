@@ -326,8 +326,18 @@ class Q3Reduce(Controller):
         if len(state.dones) < self.tokenizers:
             return
         
-        if state.processed != state.total:
+        if state.processed < state.total:
             return
+
+        if state.processed > state.total:
+            logger.warning(
+                "Cliente ID=%s (nodo %s): processed=%s > total=%s (reentrega tras crash); "
+                "se cierra igual porque seen_articles deduplica",
+                client_id,
+                self.node_id,
+                state.processed,
+                state.total,
+            )
 
         # Se envia resultado parcial de este nodo y el DONE
 

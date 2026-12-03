@@ -333,15 +333,16 @@ class Q4Counter(Controller):
         if len(state.dones) < self.tokenizers:
             return
 
+        if state.processed < state.total:
+            return
+
         if state.processed > state.total and not state.warned:
             state.warned = True
             logger.warning(
                 f"[Q4Counter] Cliente ID={client_id}: se procesaron {state.processed} palabras "
-                f"pero los DONE informan {state.total} (¿mensajes duplicados?). No se cierra."
+                f"pero los DONE informan {state.total} (reentrega tras crash); "
+                "se cierra igual porque seen_articles deduplica"
             )
-
-        if state.processed != state.total:
-            return
 
         top = top_words(state.counts)
         queue = self.out_queues[client_id % len(self.out_queues)]
