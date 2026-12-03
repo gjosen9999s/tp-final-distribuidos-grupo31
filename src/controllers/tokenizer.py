@@ -49,9 +49,10 @@ class Tokenizer(Controller):
             else []
         )
 
-        # Palabras envidadas para cada cliente para cada cola
+        # Artículos enviados a cada cola y total de artículos del EOF
         self._counts = Counter()
         self._articles = Counter()
+        self._eof_totals = {}
 
         self.group = GroupCoordinator(
             controller_type=CTRL_TOKENIZER,
@@ -129,7 +130,10 @@ class Tokenizer(Controller):
                     q4_counts[index] if index < len(q4_counts) else 0
                 )
             self._articles[client_id] = state.get("articles", 0)
-            self.group.restore_state(client_id, state.get("group"))
+            group_state = state.get("group")
+            self.group.restore_state(client_id, group_state)
+            if group_state and group_state.get("total") is not None:
+                self._eof_totals[client_id] = group_state["total"]
             self.deduplicate.restore_client(client_id, state.get("dedup"))
             self.group.deduplicate.restore_client(
                 client_id, state.get("group_dedup")
@@ -140,6 +144,7 @@ class Tokenizer(Controller):
             self._counts.pop((client_id, "q3", index), None)
             self._counts.pop((client_id, "q4", index), None)
         self._articles.pop(client_id, None)
+        self._eof_totals.pop(client_id, None)
         self.deduplicate.clear_client(client_id)
         self.group.deduplicate.clear_client(client_id)
 
@@ -176,34 +181,35 @@ class Tokenizer(Controller):
             self.persistence.close()
 
     def _on_data(self, body, ack, nack):
-        if self.persistence is None:
-            super()._on_data(body, ack, nack)
-            return
-
         try:
             if body[0] >= CTRL_EOF:
                 msg_type, client_id, message = control.deserialize(body)
-                if not self.persistence.is_closed(client_id):
+                if self.persistence is None or not self.persistence.is_closed(client_id):
                     self.handle_control(msg_type, client_id, message, False)
             else:
                 msg_type, client_id, origin_node, msg_seq, article = internal.deserialize(body)
                 if msg_type != InternalType.ARTICLE:
                     raise ValueError(f"tipo interno inesperado: {msg_type}")
 
-                if self.persistence.is_closed(client_id):
+                if self.persistence is not None and self.persistence.is_closed(client_id):
                     if self.persistence.queue_ack(client_id, ack):
                         self.persistence.flush()
                     return
 
                 if self.deduplicate.is_duplicate(client_id, origin_node, msg_seq):
-                    self.persistence.mark_dirty(client_id)
-                    if self.persistence.queue_ack(client_id, ack):
-                        self.persistence.flush()
+                    if self.persistence is None:
+                        ack()
+                    else:
+                        self.persistence.mark_dirty(client_id)
+                        if self.persistence.queue_ack(client_id, ack):
+                            self.persistence.flush()
                     return
 
-                self.handle_article(client_id, article)
+                self.handle_article(client_id, article, origin_node, msg_seq)
 
-            if self.persistence.queue_ack(client_id, ack):
+            if self.persistence is None:
+                ack()
+            elif self.persistence.queue_ack(client_id, ack):
                 self.persistence.flush()
         except Exception:
             nack()
@@ -224,7 +230,7 @@ class Tokenizer(Controller):
         except Exception:
             nack()
 
-    def handle_article(self, client_id, article):
+    def handle_article(self, client_id, article, input_origin=None, input_seq=None):
         # Estado protegido porque se lee desde un hilo y actualiza desde otro
         with self._lock:
             if self._is_client_closed(client_id):
@@ -243,30 +249,29 @@ class Tokenizer(Controller):
                 index = zlib.crc32(word.encode("utf-8")) % self.partitions
                 wordlist[index].append(word)
 
-            # Un msj emitido a cada cola de salida de Q3 (envio una lista de palabras x c/u)
+            # La salida conserva la identidad del articulo de entrada. Si el
+            # articulo se reentrega, Q3/Q4 ven el mismo par origen/secuencia.
+            out_origin = input_origin if input_origin is not None else self.origin_node
+            out_seq = input_seq if input_seq is not None else self.next_msg_seq(client_id)
+
+            # Se emite un mensaje por particion aunque la lista venga vacia:
+            # Q3/Q4 necesitan contar el articulo, no solo sus palabras.
             for i in range(self.partitions):
-
-                # Si la lista esta vacia, no mandamos nada
-                if len(wordlist[i])==0:
-                    continue 
-
-                msg_seq = self.next_msg_seq(client_id)
-                
-                self._counts[(client_id, "q3", i)] += len(wordlist[i])
+                self._counts[(client_id, "q3", i)] += 1
                 self.q3_queues[i].send(
                     internal.serialize_wordlist_q3_message(
-                        client_id, self.origin_node, msg_seq,
+                        client_id, out_origin, out_seq,
                         article.articleId, wordlist[i], article.inLanguage
                     )
                 )
 
                 if self.q4_enabled:
-                    self._counts[(client_id, "q4", i)] += len(wordlist[i])
+                    self._counts[(client_id, "q4", i)] += 1
                     self.q4_queues[i].send(
                         internal.serialize_wordlist_q4_message(
-                            client_id, self.origin_node, msg_seq,
+                            client_id, out_origin, out_seq,
                             article.articleId, article.docId, wordlist[i]
-                            ) # Mismo msg_seq para Q3 y Q4
+                            )
                         )
                     
             # El group cuenta los artículos procesados (EOF, PROGRESS, FLUSH).
@@ -289,6 +294,8 @@ class Tokenizer(Controller):
         with self._lock:
             if self._is_client_closed(client_id):
                 return
+            if msg_type == CTRL_EOF:
+                self._eof_totals[client_id] = message.get("total", 0)
             if self.persistence is not None:
                 self.persistence.mark_dirty(client_id)
             self.group.on_control(msg_type, client_id, message, from_control)
@@ -310,9 +317,20 @@ class Tokenizer(Controller):
             else [],
         )
 
-        # Un DONE por cola de q3/particion con la cantidad enviada (msg) a esa cola.
-        
+        total_articles = self._eof_totals.get(client_id, self._articles[client_id])
+
+        # Q3/Q4 cierran por cantidad de artículos. El EOF viaja por cada
+        # cola de partición y el DONE solo marca qué tokenizer terminó.
         for index, queue in enumerate(self.q3_queues):
+            msg_seq = self.next_msg_seq(client_id)
+            queue.send(
+                control.serialize_eof(
+                    client_id,
+                    self.origin_node,
+                    msg_seq,
+                    total_articles,
+                )
+            )
             msg_seq = self.next_msg_seq(client_id)
             queue.send(
                 control.serialize_done(
@@ -325,8 +343,16 @@ class Tokenizer(Controller):
                 )
             )
 
-        # Un DONE por cola de q4/particion con la cantidad enviada (msg) a esa cola.
         for index, queue in enumerate(self.q4_queues):
+            msg_seq = self.next_msg_seq(client_id)
+            queue.send(
+                control.serialize_eof(
+                    client_id,
+                    self.origin_node,
+                    msg_seq,
+                    total_articles,
+                )
+            )
             msg_seq = self.next_msg_seq(client_id)
             queue.send(
                 control.serialize_done(
