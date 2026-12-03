@@ -93,6 +93,10 @@ class MessageMiddlewareQueueRabbitMQ(MessageMiddlewareQueue):
         self._is_consuming = True
 
         try:
+            prefetch = int(os.getenv("MOM_PREFETCH_COUNT", "1000"))
+            if prefetch > 0:
+                ack_batch = int(os.getenv("PERSIST_ACK_BATCH_SIZE", "500"))
+                self.channel.basic_qos(prefetch_count=max(prefetch, ack_batch))
 
             self.channel.basic_consume(queue=self.queue_name, 
                                         on_message_callback=_wrap_callback(self.channel, on_message_callback))
@@ -165,12 +169,13 @@ class MessageMiddlewareQueueRabbitMQ(MessageMiddlewareQueue):
     
 class MessageMiddlewareExchangeRabbitMQ(MessageMiddlewareExchange):
     
-    def __init__(self, host, exchange_name, routing_keys):
+    def __init__(self, host, exchange_name, routing_keys, queue_name=None):
 
         connection = None
         channel = None 
 
         self._is_consuming = False
+        self._named_queue = queue_name
         self.queue_name = None
 
         try:
@@ -214,8 +219,12 @@ class MessageMiddlewareExchangeRabbitMQ(MessageMiddlewareExchange):
         try:
 
             #cola a asociar
-            result = self.channel.queue_declare(queue='', exclusive=True)
-            self.queue_name = result.method.queue
+            if self._named_queue:
+                self.channel.queue_declare(queue=self._named_queue, durable=True)
+                self.queue_name = self._named_queue
+            else:
+                result = self.channel.queue_declare(queue='', exclusive=True)
+                self.queue_name = result.method.queue
 
             #bind
             for routing_key in self.routing_keys:
@@ -229,7 +238,7 @@ class MessageMiddlewareExchangeRabbitMQ(MessageMiddlewareExchange):
 
         except pika.exceptions.AMQPError as e:
             try:
-                if self.queue_name:
+                if self.queue_name and not self._named_queue:
                     self.channel.queue_delete(queue=self.queue_name)
             except pika.exceptions.AMQPError:
                 # borrado de cola best-effort, si falla suprimo el error e informo el original

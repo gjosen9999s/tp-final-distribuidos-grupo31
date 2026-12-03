@@ -44,11 +44,17 @@ def build(controller_type):
     in_mw = MessageMiddlewareQueueRabbitMQ(mom_host, in_queue) if in_queue else None
     out_mw = MessageMiddlewareQueueRabbitMQ(mom_host, out_queue) if out_queue else None
 
+    node_id = int(os.getenv("NODE_ID", "0"))
+    node_name = os.getenv("NODE_NAME") or f"{controller_type}_{node_id}"
+
     control_in = None
     control_out = None
     if control_exchange and control_key:
         control_in = MessageMiddlewareExchangeRabbitMQ(
-            mom_host, control_exchange, [control_key]
+            mom_host,
+            control_exchange,
+            [control_key],
+            queue_name=f"control.{control_key}.{node_name}",
         )
         control_out = MessageMiddlewareExchangeRabbitMQ(
             mom_host, control_exchange, [control_key]
@@ -60,8 +66,8 @@ def build(controller_type):
         out_mw=out_mw,
         control_in=control_in,
         control_out=control_out,
-        node_id=int(os.getenv("NODE_ID", "0")),
-        progress_batch_size=int(os.getenv("PROGRESS_BATCH_SIZE", "100")),
+        node_id=node_id,
+        progress_batch_size=int(os.getenv("PROGRESS_BATCH_SIZE", "500")),
         controller_count=int(os.getenv("CONTROLLER_COUNT", "1")),
     )
 

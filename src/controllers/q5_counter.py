@@ -88,7 +88,7 @@ class Q5Counter(Controller):
             PersistenceFlow(
                 self,
                 self.store,
-                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "500")),
                 reserve_step=env.seq_reserve_step(),
             )
             if self.store is not None

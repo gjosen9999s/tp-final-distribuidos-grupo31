@@ -1,7 +1,7 @@
 services:
   rabbitmq:
     image: rabbitmq:3-management
-    cpus: "1.0"
+    cpus: "1.5"
     mem_limit: 2g
     ports:
       - "5672:5672"
@@ -52,7 +52,7 @@ services:
       OUT_QUEUE: QueryResults
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q1
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "2"
       NODE_ID: "0"
       STATE_DIR: /state
@@ -75,7 +75,7 @@ services:
       OUT_QUEUE: QueryResults
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q1
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "2"
       NODE_ID: "1"
       STATE_DIR: /state
@@ -97,7 +97,7 @@ services:
 #       OUT_QUEUE: QueryResults
 #       CONTROL_EXCHANGE: control
 #       CONTROL_KEY: q1
-#       PROGRESS_BATCH_SIZE: "100"
+#       PROGRESS_BATCH_SIZE: "500"
 #       CONTROLLER_COUNT: "2"
 #       NODE_ID: "2"
 #     depends_on:
@@ -117,7 +117,7 @@ services:
       OUT_QUEUE: QueryResults
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q2_filter
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "2"
       NODE_ID: "0"
       STATE_DIR: /state
@@ -140,7 +140,7 @@ services:
       OUT_QUEUE: QueryResults
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q2_filter
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "2"
       NODE_ID: "1"
       STATE_DIR: /state
@@ -162,7 +162,7 @@ services:
 #       OUT_QUEUE: QueryResults
 #       CONTROL_EXCHANGE: control
 #       CONTROL_KEY: q2_filter
-#       PROGRESS_BATCH_SIZE: "100"
+#       PROGRESS_BATCH_SIZE: "500"
 #       CONTROLLER_COUNT: "2"
 #       NODE_ID: "2"
 #     depends_on:
@@ -182,7 +182,7 @@ services:
       Q4_ENABLED: "1"
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "5"
       NODE_ID: "0"
       PARTITIONS: "4"
@@ -203,7 +203,7 @@ services:
       Q4_ENABLED: "1"
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "5"
       NODE_ID: "1"
       PARTITIONS: "4"
@@ -224,7 +224,7 @@ services:
       Q4_ENABLED: "1"
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "5"
       NODE_ID: "2"
       PARTITIONS: "4"
@@ -245,7 +245,7 @@ services:
       Q4_ENABLED: "1"
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "5"
       NODE_ID: "3"
       PARTITIONS: "4"
@@ -266,7 +266,7 @@ services:
       Q4_ENABLED: "1"
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "5"
       NODE_ID: "4"
       PARTITIONS: "4"
@@ -287,7 +287,7 @@ services:
       OUT_QUEUE: Q3_Shared
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3_reduce_0
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "0"
@@ -311,7 +311,7 @@ services:
       OUT_QUEUE: Q3_Shared
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3_reduce_1
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "1"
@@ -335,7 +335,7 @@ services:
       OUT_QUEUE: Q3_Shared
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3_reduce_2
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "2"
@@ -359,7 +359,7 @@ services:
       OUT_QUEUE: Q3_Shared
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3_reduce_3
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "3"
@@ -383,7 +383,7 @@ services:
       OUT_QUEUE: QueryResults
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q3_join
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       PARTITIONS: "4"
       NODE_ID: "0"
@@ -408,7 +408,7 @@ services:
       OUT_CAND_QUEUE: Q5_Candidates
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q5_counter
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "2"
       ACCUMULATOR_COUNT: "2"
       NODE_ID: "0"
@@ -433,7 +433,7 @@ services:
       OUT_CAND_QUEUE: Q5_Candidates
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q5_counter
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "2"
       ACCUMULATOR_COUNT: "2"
       NODE_ID: "1"
@@ -457,7 +457,7 @@ services:
       OUT_QUEUE: Q5_Acc_Partial
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q5_accumulator_0
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       COUNTER_COUNT: "2"
       NODE_ID: "0"
@@ -481,7 +481,7 @@ services:
       OUT_QUEUE: Q5_Acc_Partial
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q5_accumulator_1
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       COUNTER_COUNT: "2"
       NODE_ID: "1"
@@ -506,12 +506,15 @@ services:
       OUT_QUEUE: QueryResults
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q5_average_filter
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       COUNTER_COUNT: "2"
       ACCUMULATOR_COUNT: "2"
       NODE_ID: "0"
       STATE_DIR: /state
+      PERSIST_ACK_BATCH_SIZE: "2000"
+      MOM_PREFETCH_COUNT: "4000"
+      STATE_COMPACT_EVERY_WAL_WRITES: "5000"
     volumes:
       - q5_average_filter_0_state:/state
     depends_on:
@@ -530,7 +533,7 @@ services:
       OUT_QUEUE: Q4_Shared
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q4_counter_0
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "0"
@@ -553,7 +556,7 @@ services:
       OUT_QUEUE: Q4_Shared
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q4_counter_1
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "1"
@@ -576,7 +579,7 @@ services:
       OUT_QUEUE: Q4_Shared
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q4_counter_2
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "2"
@@ -599,7 +602,7 @@ services:
       OUT_QUEUE: Q4_Shared
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q4_counter_3
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       TOKENIZER_COUNT: "5"
       NODE_ID: "3"
@@ -622,7 +625,7 @@ services:
       OUT_QUEUE: QueryResults
       CONTROL_EXCHANGE: control
       CONTROL_KEY: q4_join
-      PROGRESS_BATCH_SIZE: "100"
+      PROGRESS_BATCH_SIZE: "500"
       CONTROLLER_COUNT: "1"
       PARTITIONS: "4"
       NODE_ID: "0"

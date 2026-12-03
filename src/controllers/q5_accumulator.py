@@ -60,7 +60,7 @@ class Q5Accumulator(Controller):
             PersistenceFlow(
                 self,
                 self.store,
-                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "500")),
                 reserve_step=env.seq_reserve_step(),
             )
             if self.store is not None
@@ -127,7 +127,7 @@ class Q5Accumulator(Controller):
             delta = self._deltas.pop(client_id, None)
             if delta is None:
                 delta = {}
-            delta["dedup"] = self.deduplicate.snapshot_client(client_id)
+            delta["dedup"] = self.deduplicate.pop_delta_client(client_id)
             return delta
 
     def apply_delta(self, client_id, delta):
@@ -140,7 +140,7 @@ class Q5Accumulator(Controller):
             state.dones.update(delta.get("dones_add", ()))
             state.seen_articles.update(delta.get("seen_articles_add", ()))
             state.warned = state.warned or delta.get("warned", False)
-            self.deduplicate.restore_client(client_id, delta.get("dedup"))
+            self.deduplicate.apply_delta_client(client_id, delta.get("dedup"))
 
     def next_msg_seq(self, client_id):
         seq = super().next_msg_seq(client_id)

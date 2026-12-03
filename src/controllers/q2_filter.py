@@ -40,6 +40,7 @@ class Q2Filter(Controller):
         self.image_client = image_client or WikimediaClient()
         self.chunk_size = max(1, chunk_size or env.result_chunk_size())
         self.emitted_article_ids = {}
+        self._deltas = {}
         self.group = GroupCoordinator(
             controller_type=CTRL_Q2_FILTER,
             node_id=self.node_id,
@@ -65,7 +66,7 @@ class Q2Filter(Controller):
             PersistenceFlow(
                 self,
                 self.store,
-                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "500")),
                 reserve_step=env.seq_reserve_step(),
             )
             if self.store is not None
@@ -82,6 +83,13 @@ class Q2Filter(Controller):
             f"progress_batch={self.progress_batch_size}, "
             f"persistence={self.store is not None})"
         )
+
+    def _delta(self, client_id):
+        delta = self._deltas.get(client_id)
+        if delta is None:
+            delta = {"emitted_add": []}
+            self._deltas[client_id] = delta
+        return delta
 
     def snapshot_client(self, client_id):
         with self._lock:
@@ -102,10 +110,34 @@ class Q2Filter(Controller):
             self.emitted_article_ids[client_id] = set(
                 state["emitted_article_ids"]
             )
+            self._deltas.pop(client_id, None)
             self.group.restore_state(client_id, state.get("group"))
             self.deduplicate.restore_client(client_id, state.get("dedup"))
             self.group.deduplicate.restore_client(
                 client_id, state.get("group_dedup")
+            )
+
+    def pop_delta(self, client_id):
+        with self._lock:
+            delta = self._deltas.pop(client_id, None) or {}
+            delta["group"] = self.group.snapshot_state(client_id)
+            delta["dedup"] = self.deduplicate.pop_delta_client(client_id)
+            delta["group_dedup"] = self.group.deduplicate.pop_delta_client(client_id)
+            return delta
+
+    def apply_delta(self, client_id, delta):
+        if not delta:
+            return
+
+        with self._lock:
+            emitted_add = delta.get("emitted_add")
+            if emitted_add:
+                self.emitted_article_ids.setdefault(client_id, set()).update(emitted_add)
+            if delta.get("group") is not None:
+                self.group.restore_state(client_id, delta["group"])
+            self.deduplicate.apply_delta_client(client_id, delta.get("dedup"))
+            self.group.deduplicate.apply_delta_client(
+                client_id, delta.get("group_dedup")
             )
 
     def next_msg_seq(self, client_id):
@@ -198,6 +230,7 @@ class Q2Filter(Controller):
         if self.persistence is not None:
             self.persistence.close_client(client_id)
         self.emitted_article_ids.pop(client_id, None)
+        self._deltas.pop(client_id, None)
         self.deduplicate.clear_client(client_id)
 
     def handle_article(self, client_id, article):
@@ -246,6 +279,7 @@ class Q2Filter(Controller):
                     self._send_result(client_id, article, image)
                     if article.articleId is not None:
                         emitted.add(article.articleId)
+                        self._delta(client_id)["emitted_add"].append(article.articleId)
                     self.group.add_emitted(client_id)
                     logger.info(
                         f"[Q2Filter] Cliente ID={client_id} MATCH doc={article.docId} "
