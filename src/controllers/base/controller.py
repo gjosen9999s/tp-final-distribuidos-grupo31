@@ -54,7 +54,7 @@ class Controller(ABC):
         self._msg_seq = Counter()
         self._msg_seq_lock = threading.Lock()
 
-        self.deduplicate = DeduplicateWindow(window_size=int(os.getenv("DEDUPLICATE_WINDOW_SIZE", "1000")))
+        self.deduplicate = DeduplicateWindow(window_size=int(os.getenv("DEDUPLICATE_WINDOW_SIZE", "50000")))
 
     def run(self):
         self._control_thread = threading.Thread(target=self._consume_control)

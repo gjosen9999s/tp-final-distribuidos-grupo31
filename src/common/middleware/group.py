@@ -166,7 +166,7 @@ class GroupCoordinator:
                 )
                 state.flushed = True
 
-        if state.sum == state.total:
+        if state.sum >= state.total:
             self.done_sender(client_id, state.emitted)
             state.closed = True
             self.deduplicate.clear_client(client_id)

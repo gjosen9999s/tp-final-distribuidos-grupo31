@@ -84,7 +84,7 @@ class Q4Counter(Controller):
             PersistenceFlow(
                 self,
                 self.store,
-                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "500")),
                 reserve_step=env.seq_reserve_step(),
             )
             if self.store is not None
@@ -156,7 +156,7 @@ class Q4Counter(Controller):
             delta = self._deltas.pop(client_id, None)
             if delta is None:
                 delta = {}
-            delta["dedup"] = self.deduplicate.snapshot_client(client_id)
+            delta["dedup"] = self.deduplicate.pop_delta_client(client_id)
             return delta
 
     def apply_delta(self, client_id, delta):
@@ -169,7 +169,7 @@ class Q4Counter(Controller):
             state.seen_articles.update(delta.get("seen_add", ()))
             state.warned = state.warned or delta.get("warned", False)
             state.closed = state.closed or delta.get("closed", False)
-            self.deduplicate.restore_client(client_id, delta.get("dedup"))
+            self.deduplicate.apply_delta_client(client_id, delta.get("dedup"))
 
     def handle_control(self, msg_type, client_id, message, from_control):
         self._handle_done(msg_type, client_id, message)
@@ -333,15 +333,16 @@ class Q4Counter(Controller):
         if len(state.dones) < self.tokenizers:
             return
 
+        if state.processed < state.total:
+            return
+
         if state.processed > state.total and not state.warned:
             state.warned = True
             logger.warning(
                 f"[Q4Counter] Cliente ID={client_id}: se procesaron {state.processed} palabras "
-                f"pero los DONE informan {state.total} (¿mensajes duplicados?). No se cierra."
+                f"pero los DONE informan {state.total} (reentrega tras crash); "
+                "se cierra igual porque seen_articles deduplica"
             )
-
-        if state.processed != state.total:
-            return
 
         top = top_words(state.counts)
         queue = self.out_queues[client_id % len(self.out_queues)]

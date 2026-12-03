@@ -64,7 +64,7 @@ class Q3Reduce(Controller):
             PersistenceFlow(
                 self,
                 self.store,
-                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "50")),
+                ack_batch_size=int(os.getenv("PERSIST_ACK_BATCH_SIZE", "500")),
                 reserve_step=env.seq_reserve_step(),
             )
             if self.store is not None
@@ -138,7 +138,7 @@ class Q3Reduce(Controller):
             delta = self._deltas.pop(client_id, None)
             if delta is None:
                 delta = {}
-            delta["dedup"] = self.deduplicate.snapshot_client(client_id)
+            delta["dedup"] = self.deduplicate.pop_delta_client(client_id)
             return delta
 
     def apply_delta(self, client_id, delta):
@@ -151,7 +151,7 @@ class Q3Reduce(Controller):
             state.dones.update(delta.get("dones_add", ()))
             state.seen_articles.update(delta.get("seen_add", ()))
             state.closed = state.closed or delta.get("closed", False)
-            self.deduplicate.restore_client(client_id, delta.get("dedup"))
+            self.deduplicate.apply_delta_client(client_id, delta.get("dedup"))
 
     def handle_control(self, msg_type, client_id, message, from_control):
         self._handle_done(msg_type, client_id, message)
@@ -326,8 +326,18 @@ class Q3Reduce(Controller):
         if len(state.dones) < self.tokenizers:
             return
         
-        if state.processed != state.total:
+        if state.processed < state.total:
             return
+
+        if state.processed > state.total:
+            logger.warning(
+                "Cliente ID=%s (nodo %s): processed=%s > total=%s (reentrega tras crash); "
+                "se cierra igual porque seen_articles deduplica",
+                client_id,
+                self.node_id,
+                state.processed,
+                state.total,
+            )
 
         # Se envia resultado parcial de este nodo y el DONE
 
