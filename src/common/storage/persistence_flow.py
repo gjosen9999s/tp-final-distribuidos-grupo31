@@ -62,6 +62,14 @@ class PersistenceFlow:
         for ack in acks:
             ack()
 
+    def _ack_pending(self):
+        with self._lock:
+            acks = list(self._pending_acks)
+            self._pending_acks.clear()
+
+        for ack in acks:
+            ack()
+
     def schedule_flush(self, middleware):
         with self._lock:
             if not self._pending_acks:
@@ -86,14 +94,14 @@ class PersistenceFlow:
 
     def close_client(self, client_id):
         with self._lock:
-            if client_id in self._closed_clients:
-                return
+            if client_id not in self._closed_clients:
+                self._dirty_clients.discard(client_id)
+                self._closed_clients.add(client_id)
+                self._reserved_seqs.pop(client_id, None)
+                self._persist_global_locked()
+                self.store.clear(f"client_{client_id}")
 
-            self._dirty_clients.discard(client_id)
-            self._closed_clients.add(client_id)
-            self._reserved_seqs.pop(client_id, None)
-            self._persist_global_locked()
-            self.store.clear(f"client_{client_id}")
+        self._ack_pending()
 
     def reserve_sequence(self, client_id, seq):
         with self._lock:
@@ -111,7 +119,10 @@ class PersistenceFlow:
             return dict(self._reserved_seqs)
 
     def close(self):
-        self.store.close()
+        try:
+            self.flush()
+        finally:
+            self.store.close()
 
     def _restore(self):
         snapshot, deltas, _ = self.store.load("global")
